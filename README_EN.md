@@ -28,7 +28,7 @@ Lamplighter is a native plugin for [CLIProxyAPI](https://github.com/router-for-m
 | --- | --- | --- |
 | ChatGPT / Codex | 5-hour and 7-day windows | On |
 | Claude | 5-hour and 7-day windows, plus separately counted quotas such as Fable | On, 5-hour window only |
-| Antigravity | Quota groups such as Gemini and Claude / GPT | Off; when on, Gemini only |
+| Antigravity | Quota groups such as Gemini and Claude / GPT | Off; when on, Gemini only by default |
 | Kimi | 5-hour, 7-day and other windows | Not supported: the windows switch at fixed times |
 | Grok | 7-day window | Not supported: a new period starts when the previous one ends |
 
@@ -75,7 +75,7 @@ Settings live under `plugins.configs.lamplighter` in `config.yaml` and can also 
 
 A 5-hour window starts with the first request after a reset; if nobody uses the account after a reset, no window runs. Lamplighter ignites first at 07:00 each day in the plugin time zone (the CPA server's by default), then 3 seconds after each reset, until 22:30; a later reset waits for 07:00 the next day. The request goes through CPA's own model executor and is pinned to one account.
 
-When ignition fails, the plugin retries or pauses ignition for that quota group depending on the error, and sends a notification when it pauses. An invalid credential or a suspended account stops scheduled ignition for that account until you log in again or update the credential. Timing, model selection and failure protection are detailed in the [architecture document (in Chinese)](./docs/architecture.md#点火).
+When ignition fails, the plugin retries or pauses ignition for that quota group depending on the error, and sends a notification when it pauses. An invalid credential or a suspended account stops scheduled ignition for that account until you log in again, update the credential or a manual “Ignite now” succeeds. Timing, model selection and failure protection are detailed in the [architecture document (in Chinese)](./docs/architecture.md#点火).
 
 When the quota comes back early, for example after a reset card, while CPA still cools the account down until the original reset, CPA rejects every request and ignition in between. The plugin sends a reminder; clear the account's cooldown in the CPA Management Center.
 

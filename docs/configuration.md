@@ -25,7 +25,7 @@
 | `timezone_offset_hours` | 空 | 固定的 UTC 偏移，例如 `8`；只在 `timezone` 为空时使用 |
 | `poll_interval_seconds` | `300` | 主动查询间隔，最小 60 |
 | `request_timeout_seconds` | `20` | 额度查询、通知等 HTTP 请求的超时；不限制点火模型的启动或首输出等待 |
-| `passive_skip_seconds` | `60` | 整点前多少秒内有被动数据时跳过主动查询；`0` 表示不跳过 |
+| `passive_skip_seconds` | `60` | 每轮计划查询前多少秒内有被动数据时，跳过这一轮对该账号的主动查询；`0` 表示不跳过 |
 | `passive_skip_max_minutes` | `30` | 同一账号最多连续跳过多少分钟 |
 | `models_api_key` | 空 | 读取模型列表用的 CPA API key；未设置时自动点火无法选择模型。不能使用管理密钥；在页面上修改时，管理密钥和 CPA 不接受的 key 不会保存，页面会提示原因 |
 | `cpa_base_url` | `http://127.0.0.1:8317` | 插件访问 CPA 自身的地址；CPA 改了端口或开启 TLS 时需要同步修改 |

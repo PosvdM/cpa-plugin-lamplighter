@@ -67,7 +67,7 @@ CPA 插件商店从最新的 Release 安装插件：它按上面的名称查找 
 - 修改宿主回调、RPC 字段或注册内容前，对照 CPA 源码中的 `sdk/pluginabi`、`sdk/pluginapi` 和 `internal/pluginhost`。`go.mod` 中的 CPA 版本与线上最低支持版本保持一致。
 - 升级 `go.mod` 中的 CPA 版本时，对照 CPA 的 `internal/runtime/executor` 更新 `internal/providers` 中 Codex 和 Claude 的 User-Agent 常量。插件无法在运行时读取 CPA 编译进去的常量。
 - 修改额度请求的地址或请求头时，对照 CPA 管理中心的 `src/utils/quota/constants.ts`，并更新 [架构文档](./architecture.md) 中的表格。
-- 修改轮询、跳过规则、点火时间或失败保护时，同步更新测试和架构文档；改动影响 README 中写到的行为时，同步更新 README。
+- 修改轮询、跳过规则、点火时间或失败保护时，同步更新测试、架构文档和[配置文档](./configuration.md)；改动影响 README 中写到的行为时，同步更新 README。
 - 后台循环中的 goroutine 必须有 `recover`，取消监视器必须在调用结束前退出。HTTP 请求设置超时；模型启动阶段的取消能力受 CPA SDK 限制，见[流式执行与取消](./architecture.md#流式执行与取消)，不能用遗留后台请求的超时返回替代真实取消。
 - 修改页面时保持 HTML、CSS、JS 分文件；文字插入 DOM 时使用 `textContent`。新增或修改页面文字时，同时修改 `page.js` 中 `I18N` 的中文和英文词条；新增或修改推送文字时，同时修改 `internal/notify/text.go` 的两列。增加一种语言时，两处各加一份。图表颜色只表示剩余额度的高低，使用与额度条相同的三档变量。
 - README（中英文同步）只写使用者需要知道、在页面上又看不出来的内容：功能、安装、要在页面外完成的配置（反向代理、MCP 客户端、webhook 写法）、影响使用的行为和限制，以及风险。工作原理和打开页面就能看到的内容不写进 README。配置项写进 [配置文档](./configuration.md)（只有中文），实现细节写进 [架构文档](./architecture.md)。
