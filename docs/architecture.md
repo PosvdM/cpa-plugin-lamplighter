@@ -225,7 +225,7 @@ CPA 的 `sdk/cliproxy/auth` 在请求执行中应用模型别名、会话亲和�
 `engine.Engine` 用一个后台循环串行处理查询、点火和通知状态；HTTP 取消和模型流 watchdog 在独立 goroutine 中执行，不修改额度状态：
 
 1. 插件注册后启动，先等 20 秒，让 CPA 加载凭证和执行器。
-2. 打开数据目录，取得 `instance.lock`。
+2. 创建数据目录，取得 `instance.lock`，再读取 `state.json` 和最近的事件。先取得锁，才不会读到另一个实例退出前最后一次保存之前的旧状态，再用它覆盖新状态。
 3. 每 30 秒读取一次 CPA 的 `config.yaml`，判断 `plugins.enabled` 和本插件的 `enabled`。CPA 停用插件时不会通知插件，所以插件自己检查；停用期间不做任何工作。读不到配置文件时视为启用。
 4. 依次处理被动数据、重置信号、到点的主动查询、到期的点火、历史清理、新版本检查，并保存状态。
 5. 计算下一次需要醒来的时间，在这之前等待新的被动数据、管理操作或配置变更。
@@ -234,7 +234,7 @@ CPA 的 `sdk/cliproxy/auth` 在请求执行中应用模型别名、会话亲和�
 
 新版本检查读取 GitHub API 的 `releases/latest`（不含草稿和预发布版本），后台循环开始工作后读一次，之后每 6 小时读一次，失败后 30 分钟重试。页面打开时调用 `check-update` 再读一次，距上次尝试读取（无论成败）不到 1 分钟（`releaseRecheckPeriod`）时不读：未登录的 GitHub API 每个地址每小时只能请求 60 次，GitHub 不响应时也不会让每次打开页面都等到超时。这次读取在处理请求的 goroutine 中进行，不经过后台循环，以免排在查询和点火之后；插件停止时请求随之取消。同一时间只有一个读取（`releaseMu`）：已有读取在进行时，页面的请求直接返回，后台循环不等待并在 30 分钟后重试；距上次成功读取不到 1 分钟时，后台循环也不读。插件停用期间不检查，状态接口保留上一次的结果。请求使用与重置信号相同的出口（环境变量中的代理或直连）。版本号按数字逐段比较；最新版本比当前版本新时，状态接口返回 `latest_version` 和 `release_url`，页面在版本号右边显示更新图标。失败只记 debug 日志，保留上一次的结果。当前版本不是纯数字版本时（开发版本 `dev`、`0.0.0-dev.<commit>` 和预发布版本）不检查；最新 Release 的标签不是纯数字版本时视为没有新版本。
 
-后台循环崩溃时，`supervise` 记录日志并在 30 秒后重启。`state.json` 存在但读不出（`store.ErrStateUnreadable`）时，`openStores` 返回错误，这一次运行在保存任何内容之前结束，同样 30 秒后重试，不用空状态覆盖原文件；连续相同的错误只记一个 `error` 事件，每次重试都记日志。`state.json` 无法解析（`store.ErrStateCorrupt`）时，原文件已改名为 `state.json.corrupt-<时间>`，引擎用空状态继续运行，并记录 `error` 事件。重启后从历史中读回的最近 7 天事件替换内存中的事件（`loadRecentEvents`），只有历史中没有的一并保留，按时间排序后取最新的 200 条。插件中任何未恢复的 panic 都会结束整个 CPA 进程，所以每个 goroutine 和每个 RPC 方法都有 `recover`。
+后台循环崩溃时，`run` 释放实例锁，`supervise` 记录日志并在 30 秒后重启，重启的循环重新取得锁。`state.json` 存在但读不出（`store.ErrStateUnreadable`）时，`openStores` 返回错误，这一次运行在保存任何内容之前结束，同样 30 秒后重试，不用空状态覆盖原文件；连续相同的错误只记一个 `error` 事件，每次重试都记日志。`state.json` 无法解析（`store.ErrStateCorrupt`）时，原文件已改名为 `state.json.corrupt-<时间>`，引擎用空状态继续运行，并记录 `error` 事件。重启后从历史中读回的最近 7 天事件替换内存中的事件（`loadRecentEvents`），只有历史中没有的一并保留，按时间排序后取最新的 200 条。插件中任何未恢复的 panic 都会结束整个 CPA 进程，所以每个 goroutine 和每个 RPC 方法都有 `recover`。
 
 ### 生命周期
 
@@ -271,7 +271,7 @@ token 来自凭证文件。CPA 在后台刷新 token 并写回文件，插件不
 `internal/egress` 让额度请求和 CPA 的模型请求使用同一个出口：
 
 - 凭证有 `proxy_url` 时，用 CPA 的 `sdk/proxyutil` 建立连接，和 CPA 执行器的做法一致；`direct` / `none` 表示直连。无法解析时返回错误，不退回其他出口。这条路径只跟随同一主机的重定向，也不从 HTTPS 跟随到 HTTP（`egress.SameHostRedirect`），以免把凭证相关的请求头带到别处；其他重定向的响应原样返回。
-- 没有 `proxy_url` 时调用 `host.http.do`。CPA 依次使用全局 `proxy-url`、环境变量代理、直连。`host.http.do` 本身没有超时，插件先用 `host.http.operation_open` 打开一个操作，超时后用 `host.http.cancel` 取消。
+- 没有 `proxy_url` 时调用 `host.http.do`。CPA 依次使用全局 `proxy-url`、环境变量代理、直连。`host.http.do` 本身没有超时，插件先用 `host.http.operation_open` 打开一个操作，超时后用 `host.http.cancel` 取消。重定向由 CPA 的 HTTP 客户端按 Go 的默认规则跟随，包括跨主机的重定向；Go 只在跨主机时去掉 `Authorization` 和 Cookie，其他请求头（如 `Chatgpt-Account-Id`）会保留，插件无法限制。
 
 CPA 的 `/api-call`（管理中心额度页使用）会忽略环境变量代理，而模型请求不会。插件按模型请求的规则选择出口。
 
@@ -328,9 +328,9 @@ Antigravity、Kimi 和 Grok 的响应头里没有额度。
 
 额度组是否为点火目标由 `ignitionTarget` 判断：有 5 小时窗口，服务开启监控（`monitor`）和点火（`ignite`），额度组被选中（`groupIgnitable`）。有额度组勾选项的服务（`providers.Ignition.Groups`，目前只有 Antigravity）按配置中的 `groups` 选择：空数组表示一个都不选，字段省略或为 `null` 时使用 `DefaultGroups`；页面取消最后一个勾选时保存 `[]`。其他服务的 `groups` 为空时选择全部额度组。
 
-**准入**：自动点火在每个请求（包括换下一个候选模型）发出前都重新读取配置（`engine.mayIgnite`）：`ignition.enabled` 仍开启，当前仍在某个时刻的容差内（`ignite.Schedule.InSlot`，从这个时刻到它之后 10 分钟），凭证仍在列表中，额度组仍是点火目标，并且没有用完的窗口。不满足时放弃这一轮中尚未发送的请求（`errIgnitionWithdrawn`，过了容差时为 `errSlotClosed`），只记一条 info 日志，不计失败。已交给 CPA 的请求不撤回：CPA 返回 `stream_id` 之前没有取消它的办法。插件停止或调用 context 结束时被打断的点火同样不计失败。手动点火不经过准入，不受 `ignition.enabled` 影响。
+**准入**：自动点火在每个请求（包括换下一个候选模型）发出前都重新读取配置（`engine.mayIgnite`）：`ignition.enabled` 仍开启，当前仍在某个时刻的容差内（`ignite.Schedule.InSlot`，从这个时刻到它之后 10 分钟），凭证仍在列表中，额度组仍是点火目标，并且没有用完的 5 小时以外的窗口。不满足时放弃这一轮中尚未发送的请求（`errIgnitionWithdrawn`，过了容差时为 `errSlotClosed`），只记一条 info 日志，不计失败。已交给 CPA 的请求不撤回：CPA 返回 `stream_id` 之前没有取消它的办法。插件停止或调用 context 结束时被打断的点火同样不计失败。手动点火不经过准入，不受 `ignition.enabled` 影响。
 
-同一额度组中有 5 小时以外的窗口用完（剩余 ≤ 0.01%）且尚未到重置时间时，定时点火跳过这个额度组，不尝试、不计失败、不推送；引擎在该窗口的重置时间醒来，由下一次查询确认额度是否恢复。页面在点火状态中显示被哪个窗口挡住（`blocked_window`、`blocked_until`）。手动点火不受此限制。
+同一额度组中有 5 小时以外的窗口用完（剩余 ≤ 0.01%）且尚未到重置时间时，定时点火跳过这个额度组，不尝试、不计失败、不推送；引擎在该窗口的重置时间醒来，由下一次查询确认额度是否恢复。页面在点火状态中显示被哪个窗口挡住（`blocked_window`、`blocked_until`）。手动点火不受此限制。5 小时窗口用完时不跳过：重置加 `grace_seconds` 不晚于时刻之后 9 分钟时等它重置后再点；更晚时照常在这个时刻发出请求，请求会被上游或 CPA 拒绝，按“失败分类和保护”处理，上游返回 429 时推送限流通知并暂停到下一个点火时刻。
 
 **滑动占位**：有些服务在窗口尚未开始时返回“当前时间加 5 小时”的重置时间，并且每次查询都向后移动。`ignite.Observe` 用连续两次主动观测判断：重置时间距当前约 5 小时（误差 120 秒），且两次观测间的移动量接近经过的时间（误差为经过时间的 2%，在 3 到 10 秒之间）。被动数据来自真实请求，请求本身会开始窗口，所以被动观测永远不是滑动占位。滑动占位只用于显示（点火表的“窗口未开始”、`list_quotas` 的 `started`）和点火的确认，不影响点火时间，读数也不改变失败状态。
 

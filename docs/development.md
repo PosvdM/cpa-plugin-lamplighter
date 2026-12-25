@@ -18,7 +18,7 @@ node --test internal/web/page_test.cjs
 
 测试使用假的宿主和 HTTP 服务器，不会发送真实请求。
 
-推送到 `main` 和 PR 时，GitHub Actions（`.github/workflows/ci.yml`）在 Linux 上检查 `gofmt -l .` 的输出为空，并运行 vet、普通测试和 Node.js 语法检查；race 检查用于本地验证。只改动 Markdown、`docs/` 或 `assets/` 的提交不触发。同一分支的新提交会取消仍在运行的旧任务。macOS 和 Windows 上的测试只在发布时运行，见“发布”一节。
+推送到 `main` 和 PR 时，GitHub Actions（`.github/workflows/ci.yml`）在 Linux 上检查 `gofmt -l .` 的输出为空，并运行 vet、带 race 检查的测试、Node.js 语法检查和页面测试。race 检查需要 C 编译器，本机没有时以 CI 的结果为准。只改动 Markdown、`docs/` 或 `assets/` 的提交不触发。同一分支的新提交会取消仍在运行的旧任务。macOS 和 Windows 上的测试只在发布时运行，见“发布”一节。
 
 测试覆盖：
 
@@ -35,7 +35,7 @@ node --test internal/web/page_test.cjs
 - 插件 RPC：注册、管理接口、页面、状态中不含密钥；
 - 错误文字在日志、事件、状态文件、管理接口、MCP 和推送各出口的脱敏；
 - 状态文件读不出或损坏时的处理、历史写入失败后的重试，以及跳过不完整的历史行；
-- 实例锁互斥，以及从 CPA 配置读取插件目录；
+- 实例锁互斥，后台循环崩溃后重新取得实例锁并继续运行，拿到实例锁之后才读取状态文件，以及从 CPA 配置读取插件目录；
 - 页面：图表的缺数据估算、参考线和延长线，设置保存，时区换算，事件列表，以及页面加载和连接中断的提示。
 
 ## 构建

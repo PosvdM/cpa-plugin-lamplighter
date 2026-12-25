@@ -35,13 +35,19 @@ import (
 // run the loop shorten it.
 var startupDelay = 20 * time.Second
 
+// restartDelay is the wait before supervise runs the loop again, and
+// lockRetryPeriod the wait between tries of the instance lock. Tests
+// shorten them.
+var (
+	restartDelay    = 30 * time.Second
+	lockRetryPeriod = 10 * time.Second
+)
+
 const (
 	enabledCheckPeriod = 30 * time.Second
-	lockRetryPeriod    = 10 * time.Second
 	pruneInterval      = 6 * time.Hour
 	maxEvents          = 200
 	maxSleep           = time.Hour
-	restartDelay       = 30 * time.Second
 	// The latest release is read again after releaseCheckPeriod, and after
 	// releaseRetryPeriod when a read fails.
 	releaseCheckPeriod = 6 * time.Hour
@@ -466,18 +472,32 @@ func (e *Engine) checkEnabled() bool {
 // loadStateFile reads state.json (store.StateFile Load). Tests replace it.
 var loadStateFile = (*store.StateFile).Load
 
+// makeDataDir creates the data directory and has the page read the history
+// there, also while the engine waits for the instance lock.
+func (e *Engine) makeDataDir(cfg config.Config) (string, error) {
+	dir := e.resolveDataDir(cfg)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("创建数据目录 %s 失败: %w", dir, err)
+	}
+	e.mu.Lock()
+	e.dataDir = dir
+	e.mu.Unlock()
+	return dir, nil
+}
+
 // openStores reads state.json and the recent events, and opens the
-// history. A state.json that exists but cannot be read
-// (store.ErrStateUnreadable, or any other error of the store) is an error:
-// the run ends before it saves an empty state over the file, and
+// history. The caller holds the instance lock: a state.json read before it
+// could be older than the one another instance saves last. A state.json
+// that exists but cannot be read (store.ErrStateUnreadable, or any other
+// error of the store) is an error: the run ends before it saves an empty state over the file, and
 // supervise runs it again after restartDelay. One that cannot be parsed
 // (store.ErrStateCorrupt), which the store has renamed aside, starts an
 // empty state, with an error in the log and an error event that the page
 // shows.
 func (e *Engine) openStores(cfg config.Config) error {
-	dir := e.resolveDataDir(cfg)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("创建数据目录 %s 失败: %w", dir, err)
+	dir, err := e.makeDataDir(cfg)
+	if err != nil {
+		return err
 	}
 	stateFile := &store.StateFile{Path: filepath.Join(dir, "state.json")}
 	state, _, err := loadStateFile(stateFile)
@@ -493,7 +513,6 @@ func (e *Engine) openStores(cfg config.Config) error {
 	e.closeFailedSlots(cfg)
 	e.history = &store.History{Dir: filepath.Join(dir, "history")}
 	e.mu.Lock()
-	e.dataDir = dir
 	e.lang = notify.NormalizeLang(state.Language)
 	e.credProblems = map[string]string{}
 	for authIndex, st := range state.Credentials {
@@ -652,7 +671,17 @@ func (e *Engine) run() {
 		return
 	}
 	cfg, revision := e.configSnapshot()
-	if err := e.openStores(cfg); err != nil {
+	dir, err := e.makeDataDir(cfg)
+	if err == nil {
+		if !e.acquireLock(dir) {
+			return
+		}
+		// Also after a panic: the next run (supervise) takes the lock again
+		// and would wait for this one forever.
+		defer e.releaseLock()
+		err = e.openStores(cfg)
+	}
+	if err != nil {
 		// supervise runs the loop again after restartDelay: one event for
 		// each error in a row, as the log has a line for each try.
 		if msg := err.Error(); msg != e.storesErr {
@@ -664,9 +693,6 @@ func (e *Engine) run() {
 		return
 	}
 	e.storesErr = ""
-	if !e.acquireLock(e.dataDir) {
-		return
-	}
 	e.mu.Lock()
 	e.running = true
 	e.mu.Unlock()
