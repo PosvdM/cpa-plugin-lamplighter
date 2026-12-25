@@ -1995,43 +1995,6 @@ test("the threshold label of the detail chart keeps at most one decimal", () => 
   assert.match(source, /fill: cssVar\("--failure-text"\) \}, axisPercent\(low\)\)/);
 });
 
-// The page.css blocks outside @supports, and the declarations of a rule.
-function cssParts() {
-  const css = fs.readFileSync(path.join(__dirname, "page.css"), "utf8").replace(/\/\*[^]*?\*\//g, "");
-  let outside = "", supports = "", i = 0;
-  while (i < css.length) {
-    const at = css.indexOf("@supports", i);
-    if (at < 0) { outside += css.slice(i); break; }
-    outside += css.slice(i, at);
-    let depth = 0, j = css.indexOf("{", at);
-    for (; j < css.length; j++) {
-      if (css[j] === "{") depth++;
-      else if (css[j] === "}" && --depth === 0) break;
-    }
-    supports += css.slice(at, j + 1);
-    i = j + 1;
-  }
-  const rule = (selector) => {
-    const m = outside.match(new RegExp(selector.replace(/[[\]().*"]/g, "\\$&") + "\\s*\\{([^}]*)\\}"));
-    assert.ok(m, selector);
-    return Object.fromEntries([...m[1].matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((d) => [d[1], d[2].trim()]));
-  };
-  return { css, outside, supports, rule };
-}
-
-// WCAG contrast of two colors, #rrggbb or rgba() over the color under it.
-function rgb(c, under) {
-  if (c.startsWith("#")) return [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-  const [r, g, b, a] = c.match(/[\d.]+/g).map(Number);
-  const u = rgb(under);
-  return [r, g, b].map((v, i) => v * a + u[i] * (1 - a));
-}
-function contrast(a, b) {
-  const lum = (c) => { const f = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
-  const [x, y] = [lum(a), lum(b)];
-  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-}
-
 test("a change of the displayed time zone redraws the chart from the loaded history", () => {
   let drawn = 0;
   const ctx = context(["zoneSet", "zoneKey", "renderZoneChange"], {
@@ -2768,7 +2731,7 @@ test("the detail chart draws estimated quota stretches as solid lines at 0.7 opa
 });
 
 test("the estimated legend swatch is a solid line at 0.7 opacity", () => {
-  const { outside } = cssParts();
+  const outside = fs.readFileSync(path.join(__dirname, "page.css"), "utf8");
   const est = outside.match(/\.legend\s+\.swatch\.estimated\s*\{([^}]*)\}/);
   assert.ok(est);
   assert.match(est[1], /border-top:\s*2px solid var\(--text-primary\)/);

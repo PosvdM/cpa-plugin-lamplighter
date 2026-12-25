@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -141,16 +140,4 @@ func SameHostRedirect(next *http.Request, via []*http.Request) error {
 		return fmt.Errorf("%w %s", ErrRedirectInsecure, next.URL.Hostname())
 	}
 	return nil
-}
-
-// Redact hides the user name and password of a proxy address.
-func Redact(proxyURL string) string {
-	parsed, err := url.Parse(proxyURL)
-	if err != nil || parsed.Host == "" {
-		return "[invalid]"
-	}
-	if parsed.User != nil {
-		parsed.User = url.User("***")
-	}
-	return parsed.String()
 }

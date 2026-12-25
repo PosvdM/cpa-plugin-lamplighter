@@ -6,7 +6,6 @@
 package redact
 
 import (
-	"io"
 	"regexp"
 	"strings"
 )
@@ -197,17 +196,4 @@ func Params(params map[string]string) map[string]string {
 		out[k] = Text(v)
 	}
 	return out
-}
-
-// Writer is w with each write redacted (Text). The log package writes
-// each entry with one call, so every log line is redacted whole.
-func Writer(w io.Writer) io.Writer { return writer{w} }
-
-type writer struct{ w io.Writer }
-
-func (r writer) Write(p []byte) (int, error) {
-	if _, err := io.WriteString(r.w, Text(string(p))); err != nil {
-		return 0, err
-	}
-	return len(p), nil
 }

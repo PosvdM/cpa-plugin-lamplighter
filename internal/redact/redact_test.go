@@ -1,9 +1,7 @@
 package redact
 
 import (
-	"bytes"
 	"encoding/json"
-	"log"
 	"strings"
 	"testing"
 )
@@ -17,7 +15,7 @@ func TestText(t *testing.T) {
 		{"user a.b@x.io.", "user ***.b."},
 		{"账号 carol@corp.example：失败", "账号 ***ol：失败"},
 		{"GET https://u:pw@vendor.example/v1/usage?user=a%40b.c&sig=x#frag failed", "GET https://vendor.example/v1/usage failed"},
-		{`Get "http://127.0.0.1:3425/v1/magpie/quotas/refresh?provider=claude&user=b%40example.com": EOF`, `Get "http://127.0.0.1:3425/v1/magpie/quotas/refresh": EOF`},
+		{`Get "http://127.0.0.1:3425/v0/management/quotas/refresh?provider=claude&user=b%40example.com": EOF`, `Get "http://127.0.0.1:3425/v0/management/quotas/refresh": EOF`},
 		{"see https://forms.gle/hGzM9MEUv2azZsrb9", "see https://forms.gle/hGzM9MEUv2azZsrb9"},
 		{"Authorization: Bearer abc.DEF-ghi_jkl~", "Authorization: Bearer …"},
 		{"basic dXNlcjpwYXNz==", "basic …"},
@@ -32,8 +30,8 @@ func TestText(t *testing.T) {
 		{"codex/1a2b3c4d5e6f7a8b at 2026-11-21T07:00:00Z", "codex/1a2b3c4d5e6f7a8b at 2026-11-21T07:00:00Z"},
 		{"model claude-sonnet-4@20250514 not found", "model claude-sonnet-4@20250514 not found"},
 		{"max_tokens: 1024, input_tokens=5", "max_tokens: 1024, input_tokens=5"},
-		{"POST /v1/magpie/quotas/refresh: request timed out", "POST /v1/magpie/quotas/refresh: request timed out"},
-		{"X-Magpie-Account: bob@example.com rests until 2026-11-21T08:00:00Z (limit)", "X-Magpie-Account: ***ob rests until 2026-11-21T08:00:00Z (limit)"},
+		{"POST /v0/management/quotas/refresh: request timed out", "POST /v0/management/quotas/refresh: request timed out"},
+		{"X-Account: bob@example.com rests until 2026-11-21T08:00:00Z (limit)", "X-Account: ***ob rests until 2026-11-21T08:00:00Z (limit)"},
 		{"", ""},
 	} {
 		got := Text(c.in)
@@ -68,15 +66,6 @@ func TestParams(t *testing.T) {
 	out := Params(in)
 	if out["error"] != "***x" || out["model"] != "gpt-6" || in["error"] != "x@y.io" {
 		t.Fatalf("in %v out %v", in, out)
-	}
-}
-
-func TestWriter(t *testing.T) {
-	var buf bytes.Buffer
-	l := log.New(Writer(&buf), "lamplighter: ", 0)
-	l.Printf("open https://h.io/x?token=1 for carol@corp.example")
-	if got := buf.String(); got != "lamplighter: open https://h.io/x for ***ol\n" {
-		t.Fatalf("log %q", got)
 	}
 }
 

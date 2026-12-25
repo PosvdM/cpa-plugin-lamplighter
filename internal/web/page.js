@@ -3071,7 +3071,6 @@
 
   function ignitionEvents(g) {
     return (history.events || []).map(function (ev) {
-      var parts = eventParts(ev);
       return { t: new Date(ev.time).getTime() / 1000, failed: ev.kind === "ignite_failed" || ev.kind === "ignite_paused",
         event: ev, group: ev.group };
     }).filter(function (ev) { return ev.t >= g.from; });

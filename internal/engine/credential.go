@@ -400,7 +400,7 @@ func joinParts(sep string, parts ...string) string {
 }
 
 // rateLimitedNotice returns the notification of an ignition paused by a
-// rate limit until the next daily start.
+// rate limit until the next slot.
 func rateLimitedNotice(lang, label string, d failure.Diagnosis, until time.Time, loc *time.Location) notify.Message {
 	return notify.CredentialMessage(lang, label, notify.Problem{
 		Kind: notify.KindRateLimited, Status: d.StatusText(), Code: credentialCode(d), Summary: credentialSummary(d),

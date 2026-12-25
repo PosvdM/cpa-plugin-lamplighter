@@ -16,6 +16,7 @@ import (
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/host"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/mcp"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/providers"
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/redact"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/web"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
@@ -75,7 +76,7 @@ func ok(value any) ([]byte, error) {
 
 // ErrorEnvelope encodes a failed RPC result.
 func ErrorEnvelope(code, message string) []byte {
-	raw, _ := json.Marshal(envelope{OK: false, Error: &envelopeError{Code: code, Message: message}})
+	raw, _ := json.Marshal(envelope{OK: false, Error: &envelopeError{Code: code, Message: redact.Text(message)}})
 	return raw
 }
 
@@ -187,15 +188,18 @@ func (p *Plugin) registration() registration {
 				field("notice_threshold", pluginapi.ConfigFieldTypeNumber, "第一档提醒阈值（剩余百分比） / First alert threshold (percent remaining)"),
 				field("low_threshold", pluginapi.ConfigFieldTypeNumber, "第二档提醒阈值（剩余百分比） / Second alert threshold (percent remaining)"),
 				field("critical_threshold", pluginapi.ConfigFieldTypeNumber, "第三档提醒阈值（剩余百分比） / Third alert threshold (percent remaining)"),
-				field("recovery_notify", pluginapi.ConfigFieldTypeObject, "额度恢复时通知，five_hour 和 seven_day 各取 off、all 或 after_exhausted / Recovery notifications, off, all or after_exhausted for five_hour and seven_day"),
+				field("recovery_notify", pluginapi.ConfigFieldTypeObject, "额度恢复时通知，five_hour 和 seven_day 各取 off、all 或 after_critical / Recovery notifications, off, all or after_critical for five_hour and seven_day"),
 				field("reset_reminder", pluginapi.ConfigFieldTypeObject, "重置前提醒，five_hour 和 seven_day 各取 off、all 或 has_remaining / Reset reminders, off, all or has_remaining for five_hour and seven_day"),
+				field("reset_reminder_hours", pluginapi.ConfigFieldTypeObject, "重置前提醒提前的小时数，five_hour 和 seven_day 各为一个数组 / Lead times of reset reminders in hours, one array each for five_hour and seven_day"),
 				field("timezone_offset_hours", pluginapi.ConfigFieldTypeNumber, "显示时间和点火时段使用的 UTC 偏移 / UTC offset for displayed times and ignition hours"),
 				field("poll_interval_seconds", pluginapi.ConfigFieldTypeInteger, "主动查询间隔，对齐到整点 / Active query interval, aligned to the hour"),
 				field("passive_skip_seconds", pluginapi.ConfigFieldTypeInteger, "整点前多少秒内有被动数据时跳过主动查询，0 为不跳过 / Skip the active query when passive data arrived this many seconds before the slot; 0 never skips"),
 				field("passive_skip_max_minutes", pluginapi.ConfigFieldTypeInteger, "同一账号最多连续跳过多少分钟 / Longest run of skipped queries per account, in minutes"),
-				field("ignition", pluginapi.ConfigFieldTypeObject, "点火开关、每日时段和失败保护 / Ignition switch, daily hours and failure protection"),
+				field("ignition", pluginapi.ConfigFieldTypeObject, "点火开关、每日点火时刻和失败保护 / Ignition switch, daily ignition times and failure protection"),
 				field("providers", pluginapi.ConfigFieldTypeObject, providersDescription()),
+				field("hidden_groups", pluginapi.ConfigFieldTypeArray, "隐藏的额度组，元素为“服务|额度组名” / Hidden quota groups, each as \"<provider>|<group>\""),
 				field("codex_reset_updates", pluginapi.ConfigFieldTypeObject, "转发 Did Codex Reset 的重置信号 / Forward Did Codex Reset signals"),
+				field("agy_reset_updates", pluginapi.ConfigFieldTypeObject, "转发 Agy Reset 的重置信号 / Forward Agy Reset signals"),
 				field("history_retention_days", pluginapi.ConfigFieldTypeInteger, "额度历史保留天数 / Days of quota history to keep"),
 				field("data_dir", pluginapi.ConfigFieldTypeString, "状态和历史目录，默认 plugins/data/lamplighter / State and history directory, default plugins/data/lamplighter"),
 			},
@@ -249,8 +253,10 @@ func jsonResponse(status int, value any) pluginapi.ManagementResponse {
 	}
 }
 
+// errorResponse answers err, redacted (redact.Text) as every error text of
+// the management API.
 func errorResponse(status int, err error) pluginapi.ManagementResponse {
-	return jsonResponse(status, map[string]string{"error": err.Error()})
+	return jsonResponse(status, map[string]string{"error": redact.Text(err.Error())})
 }
 
 func (p *Plugin) handleManagement(req pluginapi.ManagementRequest) pluginapi.ManagementResponse {
@@ -312,7 +318,7 @@ func actionResponse(err error, p *Plugin) pluginapi.ManagementResponse {
 		return errorResponse(http.StatusServiceUnavailable, err)
 	}
 	if err != nil {
-		return jsonResponse(http.StatusOK, map[string]any{"ok": false, "error": err.Error(), "status": p.status()})
+		return jsonResponse(http.StatusOK, map[string]any{"ok": false, "error": redact.Text(err.Error()), "status": p.status()})
 	}
 	return jsonResponse(http.StatusOK, map[string]any{"ok": true, "status": p.status()})
 }

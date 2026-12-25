@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/redact"
 )
 
 // Backend returns only model-safe DTOs, never management responses.
@@ -66,7 +68,13 @@ func New(backend Backend, version string) *Server {
 	}
 }
 
-func (s *Server) State() State { s.mu.Lock(); defer s.mu.Unlock(); return s.state }
+func (s *Server) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.state
+	state.Error = redact.Text(state.Error)
+	return state
+}
 
 // Configure closes the old listener before binding the replacement. A failed
 // bind is retried every two seconds, including during hot-reload handover.
@@ -442,7 +450,7 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request, raw []byt
 			arguments[name] = text
 		}
 		if err := validateArguments(params.Name, arguments); err != nil {
-			reply(w, req.ID, nil, &rpcError{-32602, err.Error()})
+			reply(w, req.ID, nil, &rpcError{-32602, redact.Text(err.Error())})
 			return
 		}
 		value, err := s.callTool(r.Context(), params.Name, arguments)
@@ -451,7 +459,7 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request, raw []byt
 			return
 		}
 		if err != nil {
-			reply(w, req.ID, map[string]any{"content": []any{map[string]string{"type": "text", "text": err.Error()}}, "isError": true}, nil)
+			reply(w, req.ID, map[string]any{"content": []any{map[string]string{"type": "text", "text": redact.Text(err.Error())}}, "isError": true}, nil)
 			return
 		}
 		data, err := json.Marshal(value)

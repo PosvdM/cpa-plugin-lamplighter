@@ -883,9 +883,10 @@ func historyCutoff(cfg config.Config, now time.Time) time.Time {
 }
 
 // flushSamples writes pending samples whose minute has passed, or all of
-// them when force is set. Each keeps the time of its reading; one before the oldest day the history keeps (historyCutoff) is dropped, so
-// that no pruned day file is made again. Samples whose write fails stay
-// pending (writeSamples).
+// them when force is set. Each keeps the time of its reading; one before
+// the oldest day the history keeps (historyCutoff) is dropped, so that no
+// pruned day file is made again. Samples whose write fails stay pending
+// (writeSamples).
 func (e *Engine) flushSamples(now time.Time, force bool) {
 	cutoff := historyCutoff(e.config(), now).Unix()
 	var records []store.Record

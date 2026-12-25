@@ -349,7 +349,7 @@ func epoch(t time.Time) float64 {
 // InSlot reports whether now lies within the tolerance of a slot: from the
 // slot to SlotTolerance after it, both included. An automatic ignition
 // sends a request only then, checked right before each request goes out
-// (the engine's admit), after the model list and a refused candidate too.
+// (the engine's mayIgnite), after the model list and a refused candidate too.
 func (s Schedule) InSlot(now time.Time) bool {
 	local := now.In(s.Loc)
 	// A slot of the hours that started yesterday can fall today.
@@ -624,7 +624,7 @@ type Kind int
 const (
 	// Transient errors are retried with backoff.
 	Transient Kind = iota
-	// Hard errors pause the target until the next daily start.
+	// Hard errors pause the target until the next slot.
 	Hard
 	// Unsupported means CPA rejected the model for the pinned credential
 	// before contacting the provider; the caller tries the next model.
