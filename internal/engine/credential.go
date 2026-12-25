@@ -10,6 +10,7 @@ import (
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/failure"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/notify"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/providers"
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/redact"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/store"
 )
 
@@ -109,7 +110,8 @@ func (e *Engine) publishCredential(authIndex, reason string) {
 // with. Ignition then tries again. A problem recorded while the file could
 // not be read has no fingerprint to compare; the first readable file counts
 // as changed, so that ignition tries once and records the fingerprint if it
-// fails again.
+// fails again. Rejected queries counted before do not count for the new
+// credential (noteQueryFailure).
 func (e *Engine) noteFingerprint(cred *Cred, fingerprint string) {
 	if e.state == nil {
 		return
@@ -119,6 +121,7 @@ func (e *Engine) noteFingerprint(cred *Cred, fingerprint string) {
 		return
 	}
 	st.Changed = true
+	st.QueryReason, st.QuerySince, st.QueryCount = "", 0, 0
 	e.dirty = true
 	if st.Fingerprint == "" {
 		e.logf("info", "%s 的凭证在出现问题时无法读取，现在可以读取，恢复自动点火", accountLabel(cred))
@@ -139,7 +142,11 @@ func (e *Engine) credentialFingerprint(cred *Cred) string {
 
 // noteQueryFailure handles a failed quota query of cred. A suspended account
 // is a problem right away, a rejected credential once it lasts; see
-// queryProblemAge.
+// queryProblemAge. A problem of the same reason already recorded is left
+// as it is, unless the credential has changed since (Changed): the same
+// problem found on the new credential, once confirmed as above, records
+// its fingerprint and holds ignition again, without another
+// notification (noteCredentialProblem).
 func (e *Engine) noteQueryFailure(ctx context.Context, cred *Cred, fingerprint string, err error) {
 	if e.state == nil {
 		return
@@ -155,7 +162,7 @@ func (e *Engine) noteQueryFailure(ctx context.Context, cred *Cred, fingerprint s
 		e.forgetEmptyCredential(cred.AuthIndex)
 		return
 	}
-	if st.Reason == d.Reason {
+	if st.Reason == d.Reason && !st.Changed {
 		return
 	}
 	if st.QueryReason != d.Reason {
@@ -172,7 +179,8 @@ func (e *Engine) noteQueryFailure(ctx context.Context, cred *Cred, fingerprint s
 // noteCredentialProblem records that the provider rejected cred or disabled
 // its account, records a credential_invalid event and sends one
 // notification. The same problem found again, by ignition or by a query,
-// only updates the fingerprint. A problem ignition found or confirmed stays
+// only updates the fingerprint and clears the count of rejected queries,
+// which a later credential counts from the start. A problem ignition found or confirmed stays
 // ignition-confirmed (Ignited), also when a problem of another reason
 // replaces it, until the credential changes; see ignitionConfirmed.
 func (e *Engine) noteCredentialProblem(ctx context.Context, cred *Cred, group string, d failure.Diagnosis, source, fingerprint string) {
@@ -185,12 +193,13 @@ func (e *Engine) noteCredentialProblem(ctx context.Context, cred *Cred, group st
 			st.Ignited = true
 		}
 		st.Changed = false
+		st.QueryReason, st.QuerySince, st.QueryCount = "", 0, 0
 		return
 	}
 	ignited := source == sourceIgnite || st.Reason != "" && !st.Changed && ignitionConfirmed(st)
 	now := e.now()
 	*st = store.CredentialState{
-		Reason: d.Reason, Status: d.StatusText(), Code: d.Code, Summary: credentialSummary(d), AppealURL: d.AppealURL,
+		Reason: d.Reason, Status: d.StatusText(), Code: credentialCode(d), Summary: credentialSummary(d), AppealURL: redact.Text(d.AppealURL),
 		Source: source, Group: group, Since: now.Unix(), Fingerprint: fingerprint, Ignited: ignited,
 		Notice: noticeProblem, NoticeAt: now.Unix(),
 	}
@@ -215,18 +224,34 @@ func (e *Engine) credentialEvent(cred *Cred, group string, d failure.Diagnosis, 
 		failure.ReasonSuspended:   "账号已停用",
 		failure.ReasonRateLimited: "被限流",
 	}[d.Reason]
-	detail := joinParts(" · ", d.StatusText(), d.Code, description)
+	detail := joinParts(" · ", d.StatusText(), credentialCode(d), description)
 	if summary := credentialSummary(d); summary != "" {
 		detail += "：" + summary
 	}
 	params := map[string]string{
-		"reason": d.Reason, "status": d.StatusText(), "code": d.Code, "summary": credentialSummary(d),
+		"reason": d.Reason, "status": d.StatusText(), "code": credentialCode(d), "summary": credentialSummary(d),
 		"appeal_url": d.AppealURL, "source": source,
 	}
 	if !until.IsZero() {
 		params["until"] = eventTime(until)
 	}
 	e.addAccountEvent(cred.AuthIndex, "error", "credential_invalid", group, label, detail, label+" "+detail, params)
+}
+
+// credentialCodeLimit bounds the code of a credential problem
+// (credentialCode).
+const credentialCodeLimit = 80
+
+// credentialCode returns the code of d for state.json, credential events
+// and notifications: redacted, as the provider's error body may put an
+// email or a token in it, and cut to credentialCodeLimit characters, with
+// "…" for the rest.
+func credentialCode(d failure.Diagnosis) string {
+	code := redact.Text(strings.TrimSpace(d.Code))
+	if runes := []rune(code); len(runes) > credentialCodeLimit {
+		code = string(runes[:credentialCodeLimit]) + "…"
+	}
+	return code
 }
 
 // credentialSummary returns the summary of d for credential events and
@@ -236,7 +261,7 @@ func credentialSummary(d failure.Diagnosis) string {
 	if d.SummaryFallback {
 		return ""
 	}
-	return d.Summary
+	return redact.Text(d.Summary)
 }
 
 // noteCredentialOK records that cred worked for source. A working quota
@@ -378,7 +403,7 @@ func joinParts(sep string, parts ...string) string {
 // rate limit until the next daily start.
 func rateLimitedNotice(lang, label string, d failure.Diagnosis, until time.Time, loc *time.Location) notify.Message {
 	return notify.CredentialMessage(lang, label, notify.Problem{
-		Kind: notify.KindRateLimited, Status: d.StatusText(), Code: d.Code, Summary: credentialSummary(d),
+		Kind: notify.KindRateLimited, Status: d.StatusText(), Code: credentialCode(d), Summary: credentialSummary(d),
 		Ignition: true, Until: until,
 	}, loc)
 }

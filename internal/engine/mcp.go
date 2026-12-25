@@ -16,6 +16,7 @@ import (
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/notify"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/providers"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/quota"
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/redact"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/store"
 )
 
@@ -45,19 +46,9 @@ func describeTime(t, now time.Time) *modelTime {
 	return &modelTime{t.UTC().Format(time.RFC3339), relative}
 }
 
-// maskEmail keeps the last two characters of the unquoted email local part,
-// such as "***rk". The domain and the length of the local part are left out.
-func maskEmail(email string) string {
-	local := email
-	if at := strings.LastIndexByte(email, '@'); at >= 0 {
-		local = email[:at]
-	}
-	runes := []rune(strings.ReplaceAll(local, "\"", ""))
-	if len(runes) > 2 {
-		runes = runes[len(runes)-2:]
-	}
-	return "***" + string(runes)
-}
+// maskEmail keeps the last two characters of the email local part
+// (redact.Email).
+func maskEmail(email string) string { return redact.Email(email) }
 
 // noteEmail matches entire non-whitespace fragments containing @, including
 // quoted local parts and domain literals. Unicode whitespace also separates fragments.
@@ -149,19 +140,24 @@ func credentialInvalid(a AccountStatus) bool {
 	return a.CredentialProblem == failure.ReasonAuth || safeQueryError(a) == "credential authentication failed"
 }
 
+// safeQueryError sorts the account's query error without its text. The
+// HTTP status and error code failure.Diagnose reads from it ("HTTP 401",
+// "status 429", a JSON status or code such as invalid_grant) decide; other
+// digits, such as a port, a request ID or a number of seconds, do not.
 func safeQueryError(a AccountStatus) string {
 	if a.Error == "" {
 		return ""
 	}
-	text := strings.ToLower(a.Error)
-	if strings.Contains(text, "401") || strings.Contains(text, "unauthorized") || strings.Contains(text, "invalid_grant") {
+	d := failure.Diagnose(errors.New(a.Error))
+	switch {
+	case d.Reason == failure.ReasonAuth || d.Status == 401:
 		return "credential authentication failed"
-	}
-	if strings.Contains(text, "429") {
+	case d.Reason == failure.ReasonRateLimited:
 		return "quota query rate limited"
 	}
 	return "quota query failed"
 }
+
 func selectedAccounts(s Status, args map[string]string) map[string]string {
 	out := map[string]string{}
 	if args["account"] == retiredAccountLabel {
@@ -284,6 +280,41 @@ type quotaGroupDTO struct {
 	Accounts []quotaAccountDTO `json:"accounts"`
 	Totals   []*aggregateDTO   `json:"totals"`
 	byWindow map[string]*aggregateDTO
+	// byAccount holds the index in Accounts of each account's entry, by
+	// auth index, and next its earliest next ignition.
+	byAccount map[string]int
+	next      map[string]time.Time
+}
+
+// listHistoryHook, nil but in tests, runs as list_quotas starts reading
+// the history, after it took the status. An error it returns stands for a
+// history that cannot be read.
+var listHistoryHook func() error
+
+// listSeriesBuckets is how many buckets list_quotas lets the series it
+// fits take, under the 20000 of store.History.QuerySampled: the rest is
+// for the bucket a series' samples can straddle and its sample before the
+// span.
+const listSeriesBuckets = 18000
+
+// fitStart returns the start of the cycle of w when its forecast fits the
+// samples of the cycle (forecastWindowContext): a window of another kind
+// than 7d (whose rate is the cycle's average) that has started, with a
+// reading that is not stale. false means the forecast needs no history.
+func fitStart(w WindowStatus, rolling bool, now time.Time, poll time.Duration) (time.Time, bool) {
+	if w.Kind == quota.KindSevenDay || w.Kind == quota.KindFiveHour && rolling || w.Reset.IsZero() {
+		return time.Time{}, false
+	}
+	period := time.Duration(w.PeriodSeconds * float64(time.Second))
+	if w.Kind == quota.KindFiveHour {
+		period = quota.FiveHours
+	}
+	seen := w.ObservedAt
+	start := w.Reset.Add(-period)
+	if period == 0 || !now.After(start) || !now.Before(w.Reset) || seen.IsZero() || now.Sub(seen) > max(15*time.Minute, 3*poll) {
+		return time.Time{}, false
+	}
+	return start, true
 }
 
 func (b *MCPBackend) list(args map[string]string) (any, error) {
@@ -294,37 +325,56 @@ func (b *MCPBackend) listContext(ctx context.Context, args map[string]string) (a
 	e := b.engine
 	s := e.Status()
 	selected := selectedAccounts(s, args)
-	currentSeries := map[string]bool{}
+	// Only the forecasts of windows other than 7d read samples, those of
+	// the current cycle: the history is read from the earliest start of
+	// such a cycle, in buckets that keep the series within the limit of
+	// store.History.QuerySampled.
+	fitted := map[string]bool{}
+	var earliest time.Time
 	for _, account := range s.Accounts {
 		if _, ok := selected[account.AuthIndex]; !ok {
 			continue
 		}
 		for _, group := range account.Groups {
 			for _, window := range group.Windows {
-				currentSeries[group.Key+"|"+window.ID] = true
+				start, ok := fitStart(window, s.starts[group.Key][1], s.Now, s.Config.PollInterval())
+				if !ok || window.Kind == quota.KindFiveHour && !s.starts[group.Key][0] {
+					continue
+				}
+				fitted[group.Key+"|"+window.ID] = true
+				if earliest.IsZero() || start.Before(earliest) {
+					earliest = start
+				}
 			}
 		}
 	}
-	history, historyErr := e.mcpHistoryRange(ctx, "8d", "", func(record store.Record) bool {
-		return currentSeries[record.Group+"|"+record.Window]
-	})
-	if historyErr != nil {
-		return nil, safeHistoryError(historyErr)
+	var historyErr error
+	if listHistoryHook != nil {
+		historyErr = listHistoryHook()
 	}
 	samples := map[string][][3]float64{}
-	for _, series := range history.Series {
-		samples[series.Group+"|"+series.Window] = series.Points
+	if len(fitted) > 0 && historyErr == nil {
+		span := e.now().Sub(earliest) + time.Minute
+		bucket := max(1, int64(math.Ceil(span.Seconds()*float64(len(fitted))/listSeriesBuckets)))
+		var history HistoryResponse
+		history, historyErr = e.historyContext(ctx, span, "", historyMode{bounded: true, bucket: bucket, noLead: true}, func(record store.Record) bool {
+			return fitted[record.Group+"|"+record.Window]
+		})
+		for _, series := range history.Series {
+			samples[series.Group+"|"+series.Window] = series.Points
+		}
+	}
+	if historyErr != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	targets := map[string]TargetView{}
 	for _, t := range s.Targets {
 		targets[t.Key] = t
 	}
-	startStates := map[string][2]bool{}
-	e.mu.Lock()
-	for key, g := range e.groups {
-		startStates[key] = [2]bool{g.startKnown, g.rolling}
-	}
-	e.mu.Unlock()
+	// Taken with the status, one snapshot: the history read in between
+	// may take a while, and a new reading meanwhile could otherwise pair
+	// old windows with a new start state.
+	startStates := s.starts
 	groups := []*quotaGroupDTO{}
 	withoutWindows := []any{}
 	byGroup := map[string]*quotaGroupDTO{}
@@ -355,12 +405,26 @@ func (b *MCPBackend) listContext(ctx context.Context, args map[string]string) (a
 			key := a.Provider + "|" + g.SourceLabel
 			group := byGroup[key]
 			if group == nil {
-				group = &quotaGroupDTO{Provider: a.Provider, Group: g.SourceLabel, byWindow: map[string]*aggregateDTO{}}
+				group = &quotaGroupDTO{Provider: a.Provider, Group: g.SourceLabel, Totals: []*aggregateDTO{}, byWindow: map[string]*aggregateDTO{},
+					byAccount: map[string]int{}, next: map[string]time.Time{}}
 				byGroup[key] = group
 				groups = append(groups, group)
 			}
-			queryErr := safeQueryError(a)
-			account := quotaAccountDTO{Account: label, Plan: a.Plan, Weight: weight, Unavailable: a.Unavailable, CredentialInvalid: credentialInvalid(a), Suspended: a.CredentialProblem == failure.ReasonSuspended, Error: queryErr, Cooldown: describeTime(a.CooldownUntil, s.Now), NextIgnition: describeTime(targets[g.Key].NextDue, s.Now), Windows: []quotaWindowDTO{}}
+			// Groups of one account with the same source label, such as
+			// Claude's main group and its Opus and Sonnet groups, make one
+			// entry: their windows and the earliest next ignition.
+			index, ok := group.byAccount[a.AuthIndex]
+			if !ok {
+				index = len(group.Accounts)
+				group.byAccount[a.AuthIndex] = index
+				group.Accounts = append(group.Accounts, quotaAccountDTO{Account: label, Plan: a.Plan, Weight: weight, Unavailable: a.Unavailable, CredentialInvalid: credentialInvalid(a),
+					Suspended: a.CredentialProblem == failure.ReasonSuspended, Error: safeQueryError(a), Cooldown: describeTime(a.CooldownUntil, s.Now), Windows: []quotaWindowDTO{}})
+			}
+			account := &group.Accounts[index]
+			if due := targets[g.Key].NextDue; !due.IsZero() && (group.next[a.AuthIndex].IsZero() || due.Before(group.next[a.AuthIndex])) {
+				group.next[a.AuthIndex] = due
+				account.NextIgnition = describeTime(due, s.Now)
+			}
 			for _, w := range g.Windows {
 				target := targets[g.Key]
 				target.Rolling = startStates[g.Key][1]
@@ -392,7 +456,6 @@ func (b *MCPBackend) listContext(ctx context.Context, args map[string]string) (a
 					}
 				}
 			}
-			group.Accounts = append(group.Accounts, account)
 		}
 		if !hasWindows {
 			withoutWindows = append(withoutWindows, map[string]any{"account": label, "provider": a.Provider, "plan": a.Plan, "weight": weight, "unavailable": a.Unavailable, "credential_invalid": credentialInvalid(a), "account_suspended": a.CredentialProblem == failure.ReasonSuspended, "recent_error": safeQueryError(a)})
@@ -403,7 +466,15 @@ func (b *MCPBackend) listContext(ctx context.Context, args map[string]string) (a
 			total.Remaining /= total.weight
 		}
 	}
-	return map[string]any{"as_of": describeTime(s.Now, s.Now), "model": args["model"], "certain": args["model"] == "", "routing_note": "Model requests list conservative candidate pools: CPA aliases, affinity, exclusions and live credential selection cannot be resolved through the plugin SDK.", "forecast_note": "Rates are percentage points/hour. Forecasts assume unchanged consumption; null means unknown or stale. Seven-day rate is this cycle's average; five-hour rate is a recent piecewise linear fit.", "groups": groups, "accounts_without_windows": withoutWindows}, nil
+	out := map[string]any{"as_of": describeTime(s.Now, s.Now), "model": args["model"], "certain": args["model"] == "", "routing_note": "Model requests list conservative candidate pools: CPA aliases, affinity, exclusions and live credential selection cannot be resolved through the plugin SDK.", "forecast_note": "Rates are percentage points/hour. Forecasts assume unchanged consumption; null means unknown or stale. Seven-day rate is this cycle's average; five-hour rate is a recent piecewise linear fit.", "groups": groups, "accounts_without_windows": withoutWindows}
+	if historyErr != nil {
+		// The current quota stands without the history; only the
+		// forecasts that fit its samples are unknown.
+		e.logf("warn", "list_quotas 读取历史失败，预测留空：%v", historyErr)
+		out["history_unavailable"] = true
+		out["forecast_note"] = out["forecast_note"].(string) + " The quota history could not be read, so rates and exhaustion estimates other than seven-day ones are null."
+	}
+	return out, nil
 }
 
 func forecastWindow(w WindowStatus, target TargetView, points [][3]float64, now time.Time, poll time.Duration) quotaWindowDTO {
@@ -415,9 +486,10 @@ func forecastWindowContext(ctx context.Context, w WindowStatus, target TargetVie
 	if err := ctx.Err(); err != nil {
 		return quotaWindowDTO{}, err
 	}
-	age := max(int64(0), int64(now.Sub(w.ObservedAt).Seconds()))
+	seen := w.ObservedAt
+	age := max(int64(0), int64(now.Sub(seen).Seconds()))
 	freshLimit := max(15*time.Minute, 3*poll)
-	dto := quotaWindowDTO{ID: w.ID, Kind: w.Kind, Remaining: w.Remaining, Reset: describeTime(w.Reset, now), Updated: describeTime(w.ObservedAt, now), AgeSeconds: age, Stale: w.ObservedAt.IsZero() || now.Sub(w.ObservedAt) > freshLimit, Source: w.Source}
+	dto := quotaWindowDTO{ID: w.ID, Kind: w.Kind, Remaining: w.Remaining, Reset: describeTime(w.Reset, now), Updated: describeTime(seen, now), AgeSeconds: age, Stale: seen.IsZero() || now.Sub(seen) > freshLimit, Source: w.Source}
 	period := time.Duration(w.PeriodSeconds * float64(time.Second))
 	if w.Kind == quota.KindFiveHour {
 		period = quota.FiveHours
@@ -425,14 +497,16 @@ func forecastWindowContext(ctx context.Context, w WindowStatus, target TargetVie
 	if w.Kind == quota.KindSevenDay {
 		period = quota.SevenDays
 	}
+	if w.Kind == quota.KindFiveHour && target.Rolling {
+		started := false
+		dto.Started = &started
+		return dto, nil
+	}
 	if period == 0 || w.Reset.IsZero() {
 		return dto, nil
 	}
 	start := w.Reset.Add(-period)
 	started := now.After(start) && now.Before(w.Reset)
-	if w.Kind == quota.KindFiveHour && target.Rolling {
-		started = false
-	}
 	dto.Started = &started
 	if !started {
 		return dto, nil

@@ -2,9 +2,11 @@ package store
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -43,13 +45,19 @@ type Record struct {
 type History struct {
 	Dir string
 	mu  sync.Mutex
+	// write writes the lines of Append to a file; nil is file.Write. Tests
+	// set it to break a write off.
+	write func(file *os.File, lines []byte) (int, error)
 }
 
 func (h *History) fileFor(t time.Time) string {
 	return filepath.Join(h.Dir, t.UTC().Format("2006-01-02")+".jsonl")
 }
 
-// Append writes records to the file of their day.
+// Append writes records to the file of their day. A file that does not
+// end a line, as a write that failed or was cut off leaves it, gets a
+// line break first, so that the records are lines of their own and the
+// scan skips only the broken one.
 func (h *History) Append(records ...Record) error {
 	if len(records) == 0 {
 		return nil
@@ -65,29 +73,54 @@ func (h *History) Append(records ...Record) error {
 		byFile[path] = append(byFile[path], record)
 	}
 	for path, items := range byFile {
-		file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o644)
 		if err != nil {
 			return err
 		}
-		writer := bufio.NewWriter(file)
+		if err := endLine(file); err != nil {
+			file.Close()
+			return err
+		}
+		var lines []byte
 		for _, item := range items {
 			raw, err := json.Marshal(item)
 			if err != nil {
 				continue
 			}
-			writer.Write(raw)
-			writer.WriteByte('\n')
+			lines = append(append(lines, raw...), '\n')
 		}
-		flushErr := writer.Flush()
+		write := h.write
+		if write == nil {
+			write = (*os.File).Write
+		}
+		_, writeErr := write(file, lines)
 		closeErr := file.Close()
-		if flushErr != nil {
-			return flushErr
+		if writeErr != nil {
+			return writeErr
 		}
 		if closeErr != nil {
 			return closeErr
 		}
 	}
 	return nil
+}
+
+// endLine writes a line break at the end of file when it does not end a
+// line.
+func endLine(file *os.File) error {
+	info, err := file.Stat()
+	if err != nil || info.Size() == 0 {
+		return err
+	}
+	last := make([]byte, 1)
+	if _, err := file.ReadAt(last, info.Size()-1); err != nil {
+		return err
+	}
+	if last[0] == '\n' {
+		return nil
+	}
+	_, err = file.Write([]byte{'\n'})
+	return err
 }
 
 // Query returns the records between from and to, oldest first.
@@ -138,21 +171,28 @@ func (h *History) Scan(ctx context.Context, from, to time.Time, visit func(Recor
 				return err
 			}
 			defer file.Close()
-			scanner := bufio.NewScanner(file)
-			scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-			for scanner.Scan() {
+			reader := bufio.NewReaderSize(file, 64*1024)
+			var line []byte
+			for {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
+				var err error
+				line, err = readHistoryLine(reader, line[:0])
+				if err == io.EOF {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
 				var record Record
-				if json.Unmarshal(scanner.Bytes(), &record) != nil || !from.IsZero() && record.Time < from.Unix() || record.Time > to.Unix() {
+				if line == nil || json.Unmarshal(line, &record) != nil || !from.IsZero() && record.Time < from.Unix() || record.Time > to.Unix() {
 					continue
 				}
 				if err := visit(record); err != nil {
 					return err
 				}
 			}
-			return scanner.Err()
 		}()
 		if err != nil {
 			return err
@@ -161,19 +201,60 @@ func (h *History) Scan(ctx context.Context, from, to time.Time, visit func(Recor
 	return ctx.Err()
 }
 
-// QuerySampled 在扫描时仅保留每桶的最后一个样本，内存最多容纳 20000 个桶。
-// 文件大小和记录数量不影响此上限；超过上限时返回工具错误。
-func (h *History) QuerySampled(ctx context.Context, from, to time.Time, bucket int64, accept func(Record) bool) ([]Record, error) {
+// maxHistoryLine bounds one line of a history file. A record is far
+// shorter; a longer line, such as a block of zero bytes a crash left, is
+// skipped like any line that is no record.
+const maxHistoryLine = 1 << 20
+
+// readHistoryLine reads the next line of r into buf, without its newline.
+// A line longer than maxHistoryLine is read to its end and returned as
+// nil. A last line without a newline is returned too; io.EOF comes only
+// after it.
+func readHistoryLine(r *bufio.Reader, buf []byte) ([]byte, error) {
+	overlong := false
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if !overlong {
+			if len(buf)+len(chunk) > maxHistoryLine+1 {
+				overlong, buf = true, buf[:0]
+			} else {
+				buf = append(buf, chunk...)
+			}
+		}
+		switch {
+		case err == bufio.ErrBufferFull:
+			continue
+		case err == io.EOF && (overlong || len(buf) > 0):
+			// The last line, without its newline.
+		case err != nil:
+			return nil, err
+		}
+		if overlong {
+			return nil, nil
+		}
+		return bytes.TrimSuffix(bytes.TrimSuffix(buf, []byte("\n")), []byte("\r")), nil
+	}
+}
+
+// QuerySampled 扫描 [lead, to] 的样本：from 之前（lead 起）的样本每个系列只保留
+// 最新一条前驱，与 QueryWindow 相同；[from, to] 内仅保留每桶的最后一个样本。
+// 内存最多容纳 20000 个桶（前驱各占一个）。文件大小和记录数量不影响此上限；
+// 超过上限时返回工具错误。
+func (h *History) QuerySampled(ctx context.Context, lead, from, to time.Time, bucket int64, accept func(Record) bool) ([]Record, error) {
 	type key struct {
 		group, window string
 		bucket        int64
+		before        bool
 	}
 	kept := map[key]Record{}
-	err := h.Scan(ctx, from, to, func(record Record) error {
+	err := h.Scan(ctx, lead, to, func(record Record) error {
 		if record.Kind != "s" || accept != nil && !accept(record) {
 			return nil
 		}
-		k := key{record.Group, record.Window, record.Time / max(1, bucket)}
+		k := key{record.Group, record.Window, record.Time / max(1, bucket), false}
+		if record.Time < from.Unix() {
+			k = key{group: record.Group, window: record.Window, before: true}
+		}
 		old, exists := kept[k]
 		if !exists && len(kept) >= 20000 {
 			return ErrHistoryLimit

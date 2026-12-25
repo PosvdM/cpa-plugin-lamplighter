@@ -16,12 +16,19 @@ type HistoryWindow struct {
 
 // QueryWindow 单遍扫描保留历史，内存为 O(系列数 + 范围内记录数)。
 // 前驱按时间取最大值，同时间取最后补写的记录；仅对范围内记录稳定排序。
-func (h *History) QueryWindow(ctx context.Context, from, to time.Time) (HistoryWindow, error) {
+// accept 不为 nil 时只保留它接受的记录，被拒绝的记录不计入前驱、
+// KnownReset 和结果。
+func (h *History) QueryWindow(ctx context.Context, from, to time.Time, accept func(Record) bool) (HistoryWindow, error) {
 	out := HistoryWindow{Before: map[string]Record{}, KnownReset: map[string]bool{}}
 	err := h.Scan(ctx, time.Time{}, to, func(record Record) error {
-		if record.Kind != "e" {
+		// Only samples and events with a time are records; any other line
+		// that parses as JSON, such as {}, is skipped.
+		if record.Kind != "s" && record.Kind != "e" || record.Time <= 0 || accept != nil && !accept(record) {
+			return nil
+		}
+		if record.Kind == "s" {
 			key := record.Group + "|" + record.Window
-			if record.Kind == "s" && record.Reset != 0 {
+			if record.Reset != 0 {
 				out.KnownReset[key] = true
 			}
 			if record.Time < from.Unix() {

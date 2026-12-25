@@ -86,6 +86,7 @@ func TestSuspendedAccountPausesIgnitionUntilTheCredentialChanges(t *testing.T) {
 	ctx := context.Background()
 	cfg := e.config()
 	cfg.Providers["codex"] = config.Provider{}
+	cfg.Providers["antigravity"] = config.Provider{}
 	e.Configure(cfg, nil)
 	e.poll(ctx, cfg, c.t, "", false)
 	e.performDue(ctx, cfg)
@@ -250,7 +251,7 @@ func TestShortQueryRejectionIsNoProblem(t *testing.T) {
 }
 
 func TestRateLimitedIgnitionNotifiesWithPauseEnd(t *testing.T) {
-	c := &clock{t: time.Date(2026, 11, 16, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 11, 16, 12, 0, 0, 0, shanghai)}
 	h := claudeIgnitionHost(c, nil)
 	h.execute = func(pluginapi.HostModelExecutionRequest) (pluginapi.HostModelExecutionResponse, error) {
 		return pluginapi.HostModelExecutionResponse{}, &host.Error{Code: "host_call_failed", Status: 429,
@@ -266,15 +267,15 @@ func TestRateLimitedIgnitionNotifiesWithPauseEnd(t *testing.T) {
 	e.performDue(ctx, cfg)
 	limited := messagesOf(sender, notify.KindRateLimited)
 	if len(h.executed) != 1 || len(sender.sent) != 1 || len(limited) != 1 || limited[0].Title != "⏳ Claude 被限流" ||
-		!strings.Contains(limited[0].Body, "11/17 周二 07:00") || !strings.Contains(limited[0].Body, "Number of requests has exceeded your rate limit.") {
+		!strings.Contains(limited[0].Body, "11/16 周一 17:00") || !strings.Contains(limited[0].Body, "Number of requests has exceeded your rate limit.") {
 		t.Fatalf("rate limit notification %+v", sender.sent)
 	}
 	ev := eventsOf(e, "credential_invalid")
-	if len(ev) != 1 || ev[0].Params["reason"] != "rate_limited" || ev[0].Params["until"] != "2026-11-16T23:00:00Z" {
+	if len(ev) != 1 || ev[0].Params["reason"] != "rate_limited" || ev[0].Params["until"] != "2026-11-16T09:00:00Z" {
 		t.Fatalf("events %+v", ev)
 	}
 	if e.credentialBlocked("3") {
-		t.Fatal("a rate limit pauses until the next day, not until a new credential")
+		t.Fatal("a rate limit pauses until the next slot, not until a new credential")
 	}
 	if n := eventsOf(e, "notify"); len(n) != 1 || n[0].Params["notify_kind"] != "rate_limited" {
 		t.Fatalf("notify events %+v", n)
@@ -282,7 +283,7 @@ func TestRateLimitedIgnitionNotifiesWithPauseEnd(t *testing.T) {
 }
 
 func TestCircuitNotificationShowsOneSentence(t *testing.T) {
-	c := &clock{t: time.Date(2026, 11, 16, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 11, 16, 12, 0, 0, 0, shanghai)}
 	h := claudeIgnitionHost(c, nil)
 	h.execute = func(pluginapi.HostModelExecutionRequest) (pluginapi.HostModelExecutionResponse, error) {
 		return pluginapi.HostModelExecutionResponse{}, &host.Error{Code: "host_call_failed", Status: 403,
@@ -427,6 +428,7 @@ func TestUnknownFingerprintIsSampledAgain(t *testing.T) {
 	ctx := context.Background()
 	cfg := e.config()
 	cfg.Providers["codex"] = config.Provider{}
+	cfg.Providers["antigravity"] = config.Provider{}
 	e.Configure(cfg, nil)
 	e.poll(ctx, cfg, c.t, "", false)
 	delete(h.files, "3")
@@ -465,14 +467,20 @@ func TestUnknownFingerprintIsSampledAgain(t *testing.T) {
 }
 
 // A problem a query found and an ignition confirmed after a new login ends
-// only with a successful ignition, not with the next working query.
+// only with a successful ignition, not with the next working query. The
+// query after the new login fails for another reason: one that found the
+// same problem would hold the new login itself, without an ignition
+// (TestQueryHoldsAChangedCredentialWithTheSameProblem).
 func TestIgnitionConfirmsAQueryProblem(t *testing.T) {
 	c := &clock{t: time.Date(2026, 11, 16, 7, 0, 0, 0, shanghai)}
 	h := claudeIgnitionHost(c, nil)
 	h.files["3"] = `{"access_token":"t3","refresh_token":"r3"}`
-	rejected := false
+	rejected, down := false, false
 	base := h.http
 	h.http = func(req pluginapi.HTTPRequest) pluginapi.HTTPResponse {
+		if req.URL == providers.ClaudeUsageURL && down {
+			return pluginapi.HTTPResponse{StatusCode: 502}
+		}
 		if req.URL == providers.ClaudeUsageURL && rejected {
 			return pluginapi.HTTPResponse{StatusCode: 403, Body: []byte(tosBody)}
 		}
@@ -485,6 +493,7 @@ func TestIgnitionConfirmsAQueryProblem(t *testing.T) {
 	ctx := context.Background()
 	cfg := e.config()
 	cfg.Providers["codex"] = config.Provider{}
+	cfg.Providers["antigravity"] = config.Provider{}
 	e.Configure(cfg, nil)
 	e.poll(ctx, cfg, c.t, "", false)
 	rejected = true
@@ -494,7 +503,9 @@ func TestIgnitionConfirmsAQueryProblem(t *testing.T) {
 		t.Fatalf("query problem: %d ignitions, %+v", len(h.executed), sender.sent)
 	}
 	h.files["3"] = `{"access_token":"t3-new","refresh_token":"r3-new"}`
+	down = true
 	e.poll(ctx, cfg, c.t, "", false)
+	down = false
 	e.performDue(ctx, cfg)
 	if st := e.state.Credentials["3"]; len(h.executed) != 1 || st.Source != sourceQuery || !st.Ignited || !e.credentialBlocked("3") || len(sender.sent) != 1 {
 		t.Fatalf("ignition after a new login: %d ignitions, state %+v, sent %+v", len(h.executed), st, sender.sent)
@@ -733,5 +744,38 @@ func TestLoginDuringTheRequestIsNotBlocked(t *testing.T) {
 	e2.performDue(ctx, cfg)
 	if st := e2.state.Credentials["3"]; len(h.executed) != 2 || st == nil || st.Fingerprint != providers.Fingerprint(json.RawMessage(newLogin)) {
 		t.Fatalf("the new login was not tried: %d ignitions, %+v", len(h.executed), st)
+	}
+}
+
+// Each new credential waits out queryProblemAge and queryProblemCount
+// again before a rejected query holds ignition, also after the same
+// problem was confirmed on the credential before it.
+func TestRejectedQueryOfEachNewCredentialMustLast(t *testing.T) {
+	ctx := context.Background()
+	c := &clock{t: slotDay(12, 0, 0, 0)}
+	e, _ := newTestEngine(t, standardHost(c), c)
+	e.poll(ctx, e.config(), c.t, "", false)
+	cred := e.creds["1"]
+	rejected := &quota.HTTPError{Status: 401, Body: `{"error":{"code":"invalid_grant"}}`}
+	reject := func(fingerprint string) {
+		for i := 0; i < queryProblemCount; i++ {
+			if i > 0 {
+				c.add(queryProblemAge / (queryProblemCount - 1))
+			}
+			e.noteQueryFailure(ctx, cred, fingerprint, rejected)
+		}
+		if !e.credentialBlocked("1") {
+			t.Fatalf("%s not held after a lasting rejection: %+v", fingerprint, *e.state.Credentials["1"])
+		}
+	}
+	reject("FP1")
+	c.add(time.Hour)
+	e.noteFingerprint(cred, "FP2")
+	reject("FP2")
+	c.add(time.Hour)
+	e.noteFingerprint(cred, "FP3")
+	e.noteQueryFailure(ctx, cred, "FP3", rejected)
+	if st := e.state.Credentials["1"]; e.credentialBlocked("1") || st.QueryCount != 1 {
+		t.Fatalf("held after one rejection of a new credential: %+v", *st)
 	}
 }

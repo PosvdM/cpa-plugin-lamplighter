@@ -150,3 +150,33 @@ func TestDiagnoseNormalizedStreamSuspension(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 }
+
+// Appeal links outside the allowlist (host.AllowedAppealURL) are dropped,
+// from a plain HTTP error body as from a normalized stream error; an
+// allowlisted link with a query keeps its address without the query.
+func TestDiagnoseAppealURLAllowlist(t *testing.T) {
+	body := func(url string) string {
+		return `{"error":{"code":403,"message":"disabled in this account","details":[{"reason":"TOS_VIOLATION","metadata":{"appeal_url":"` + url + `"}}]}}`
+	}
+	for _, c := range []struct{ url, want string }{
+		{"https://evil.example/phish", ""},
+		{"http://forms.gle/abc", ""},
+		{"https://forms.gle.evil.example/abc", ""},
+		{"javascript:alert(1)", ""},
+		{"https://forms.gle/abc?user=carol%40corp.example", "https://forms.gle/abc"},
+		{"https://support.google.com/accounts/answer", "https://support.google.com/accounts/answer"},
+	} {
+		d := Diagnose(&host.Error{Code: "host_call_failed", Message: body(c.url), Status: 403})
+		if d.Reason != ReasonSuspended || d.AppealURL != c.want {
+			t.Errorf("body %q: reason %q appeal %q, want %q", c.url, d.Reason, d.AppealURL, c.want)
+		}
+		d = Diagnose(&quota.HTTPError{Status: 403, Body: body(c.url)})
+		if d.AppealURL != c.want {
+			t.Errorf("quota %q: appeal %q, want %q", c.url, d.AppealURL, c.want)
+		}
+		d = Diagnose(&host.Error{Code: "TOS_VIOLATION", Status: 403, Message: "stream error", AppealURL: c.url})
+		if d.AppealURL != c.want {
+			t.Errorf("stream %q: appeal %q, want %q", c.url, d.AppealURL, c.want)
+		}
+	}
+}

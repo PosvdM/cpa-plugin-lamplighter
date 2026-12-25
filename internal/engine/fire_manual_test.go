@@ -24,7 +24,7 @@ func checkManualFailure(t *testing.T, e *Engine, sender *fakeSender, c *clock, c
 		ts.LastFailureEpoch = float64(c.t.Add(-time.Minute).Unix())
 	}
 	before := *ts
-	due := e.schedule(e.config()).DueAt(ts, chosen.reset, c.t)
+	due := e.schedule(e.config()).Due(ts, chosen.reset, c.t)
 	for i := 0; i < 3; i++ {
 		count, notifications := len(e.events), len(sender.sent)
 		err := e.igniteTarget(context.Background(), e.config(), chosen, true)
@@ -33,7 +33,7 @@ func checkManualFailure(t *testing.T, e *Engine, sender *fakeSender, c *clock, c
 		}
 		got := *ts
 		got.LastAttemptEpoch = before.LastAttemptEpoch
-		if !reflect.DeepEqual(got, before) || !e.schedule(e.config()).DueAt(ts, chosen.reset, c.t).Equal(due) {
+		if !reflect.DeepEqual(got, before) || !e.schedule(e.config()).Due(ts, chosen.reset, c.t).Equal(due) {
 			t.Fatalf("manual failure changed automatic state: before=%+v after=%+v", before, ts)
 		}
 		ev := e.events[len(e.events)-1]
@@ -53,7 +53,7 @@ func TestManualFailurePreservesAutomaticSchedule(t *testing.T) {
 	for name, failure := range failures {
 		for _, seeded := range []bool{false, true} {
 			t.Run(name+"/seeded="+map[bool]string{false: "false", true: "true"}[seeded], func(t *testing.T) {
-				c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+				c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 				h := claudeIgnitionHost(c, nil)
 				h.execute = func(pluginapi.HostModelExecutionRequest) (pluginapi.HostModelExecutionResponse, error) {
 					return pluginapi.HostModelExecutionResponse{}, failure

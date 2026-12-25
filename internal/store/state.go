@@ -10,8 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/quota"
 )
 
 // WindowState is the notification baseline of one quota window.
@@ -21,10 +25,15 @@ type WindowState struct {
 	Remaining        float64 `json:"remaining"`
 	Reset            string  `json:"reset,omitempty"`
 	LastSeen         int64   `json:"last_seen,omitempty"`
-	ResetNotice1hFor string  `json:"reset_notice_1h_for,omitempty"`
-	ResetNotice1dFor string  `json:"reset_notice_1d_for,omitempty"`
-	// Exhausted is set when the window was seen used up in its current cycle.
-	Exhausted bool `json:"exhausted,omitempty"`
+	// ResetNotices maps a reminder lead, the hours before the reset written
+	// by ReminderKey, to the reset time of the cycle whose reset reminder
+	// for that lead was sent.
+	ResetNotices map[string]string `json:"reset_notices,omitempty"`
+	// Lowest is the lowest remaining percentage read in the current cycle
+	// before its reset time, nil while there is none. It is written as null
+	// rather than left out: a state without the key comes from an older
+	// version, see UnmarshalJSON.
+	Lowest *float64 `json:"lowest"`
 	// Long is set once the window was seen more than a day before its
 	// reset, which makes a window of unknown kind count as a 7-day window.
 	Long bool `json:"long,omitempty"`
@@ -49,6 +58,48 @@ type WindowState struct {
 	Rebase bool `json:"rebase,omitempty"`
 }
 
+// ReminderKey returns the ResetNotices key of a reminder sent hours before
+// the reset, such as "24" or "0.5".
+func ReminderKey(hours float64) string {
+	return strconv.FormatFloat(hours, 'f', -1, 64)
+}
+
+// UnmarshalJSON reads a window state. The reset_notice_1h_for and
+// reset_notice_1d_for keys of older states hold the reminders sent 1 and 24
+// hours before a reset; they are read into ResetNotices, so that a reminder
+// already sent is not sent again. Older states have no lowest key; see
+// legacyLowest.
+func (ws *WindowState) UnmarshalJSON(data []byte) error {
+	type plain WindowState
+	var aux struct {
+		*plain
+		Notice1hFor string `json:"reset_notice_1h_for"`
+		Notice1dFor string `json:"reset_notice_1d_for"`
+		Exhausted   bool   `json:"exhausted"`
+		// Lowest shadows WindowState.Lowest to tell a missing key from null.
+		Lowest json.RawMessage `json:"lowest"`
+	}
+	aux.plain = (*plain)(ws)
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	if aux.Lowest == nil {
+		ws.Lowest = ws.legacyLowest(aux.Exhausted)
+	} else if err := json.Unmarshal(aux.Lowest, &ws.Lowest); err != nil {
+		return err
+	}
+	for key, reset := range map[string]string{ReminderKey(1): aux.Notice1hFor, ReminderKey(24): aux.Notice1dFor} {
+		if reset == "" || ws.ResetNotices[key] != "" {
+			continue
+		}
+		if ws.ResetNotices == nil {
+			ws.ResetNotices = map[string]string{}
+		}
+		ws.ResetNotices[key] = reset
+	}
+	return nil
+}
+
 // PendingRecovery is a detected reset of one window, kept until its
 // notification is delivered.
 type PendingRecovery struct {
@@ -57,8 +108,70 @@ type PendingRecovery struct {
 	// Previous is the last remaining percentage of the ended cycle, or nil
 	// when no reading close enough to the reset exists.
 	Previous *float64 `json:"previous,omitempty"`
-	// Exhausted is set when the ended cycle was used up.
-	Exhausted bool `json:"exhausted,omitempty"`
+	// Lowest is the lowest remaining percentage seen in the ended cycle, or
+	// nil when unknown. Whether the cycle fell to the critical threshold is
+	// decided when the notification is sent, with the threshold of that time.
+	// Like WindowState.Lowest it is written as null rather than left out.
+	Lowest *float64 `json:"lowest"`
+}
+
+// UnmarshalJSON reads a pending recovery. Older states have no lowest key,
+// only exhausted, set when the ended cycle was used up: such a cycle is
+// read as having fallen to 0%, and another one as having fallen to its
+// last reading, Previous, when it is known.
+func (p *PendingRecovery) UnmarshalJSON(data []byte) error {
+	type plain PendingRecovery
+	var aux struct {
+		*plain
+		Exhausted bool `json:"exhausted"`
+		// Lowest shadows PendingRecovery.Lowest to tell a missing key from
+		// null.
+		Lowest json.RawMessage `json:"lowest"`
+	}
+	aux.plain = (*plain)(p)
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	switch {
+	case aux.Lowest != nil:
+		return json.Unmarshal(aux.Lowest, &p.Lowest)
+	case aux.Exhausted:
+		p.Lowest = percent(0)
+	case p.Previous != nil:
+		p.Lowest = percent(*p.Previous)
+	}
+	return nil
+}
+
+// legacyResetTolerance treats two reset times as the same cycle when they
+// differ by at most this much, as notify.SameResetCycle does.
+const legacyResetTolerance = 10 * time.Second
+
+// legacyLowest returns the lowest remaining percentage of the current
+// cycle of ws, read from a state written before it was kept, or nil when
+// unknown. A cycle seen used up (exhausted) fell to 0%. Otherwise the last
+// reading of the cycle taken before its reset stands for the lowest one,
+// as the quota of a cycle seldom rises before its reset. After a reset a
+// provider may report the new cycle's value with the passed reset time;
+// when the last reading is such a one, cycle_remaining, the last reading
+// before the reset, is used if it belongs to the same cycle.
+func (ws *WindowState) legacyLowest(exhausted bool) *float64 {
+	if exhausted {
+		return percent(0)
+	}
+	reset := quota.ParseTime(ws.Reset)
+	if reset.IsZero() || ws.LastSeen < reset.Unix() {
+		return percent(ws.Remaining)
+	}
+	cycle := quota.ParseTime(ws.CycleReset)
+	if ws.CycleSeen == 0 || cycle.IsZero() || cycle.Sub(reset).Abs() > legacyResetTolerance {
+		return nil
+	}
+	return percent(ws.CycleRemaining)
+}
+
+func percent(v float64) *float64 {
+	return &v
 }
 
 // GroupState holds the notification baselines of one quota group.
@@ -93,6 +206,16 @@ type TargetState struct {
 	CircuitOpenUntilEpoch     float64      `json:"circuit_open_until_epoch,omitempty"`
 	CircuitReason             string       `json:"circuit_reason,omitempty"`
 	CircuitNotifiedUntilEpoch float64      `json:"circuit_notified_until_epoch,omitempty"`
+	// PlanSlotEpoch and PlanDueEpoch are the slot an automatic ignition is
+	// planned in and the time planned (ignite.Schedule.Plan), which a
+	// later reading may move later within the slot but not earlier.
+	PlanSlotEpoch float64 `json:"plan_slot_epoch,omitempty"`
+	PlanDueEpoch  float64 `json:"plan_due_epoch,omitempty"`
+	// ClosedSlotEpoch is a slot given up for the target: a retry or hold
+	// ended after its sendBy (ignite.Schedule.Plan, RecordFailure), so
+	// the target waits for the next slot even when the hold is over
+	// within the tolerance.
+	ClosedSlotEpoch float64 `json:"closed_slot_epoch,omitempty"`
 }
 
 // SentEvent is the last notification sent for one scheduled reset.
@@ -100,13 +223,15 @@ type SentEvent struct {
 	Key string `json:"key"`
 	// AnnouncedAt is the announcedAt of the sent post, in Unix seconds.
 	AnnouncedAt int64 `json:"announced_at,omitempty"`
-	// Content is the notification body in UTC and English, used to tell
-	// whether a later post changes anything.
+	// Content is the notification body in UTC and English without the plans
+	// and models, which Key holds, used to tell whether a later post changes
+	// anything.
 	Content string `json:"content"`
 }
 
-// CodexResetState deduplicates Did Codex Reset records.
-type CodexResetState struct {
+// ResetFeedState deduplicates the records of one site that publishes reset
+// signals.
+type ResetFeedState struct {
 	Initialized bool     `json:"initialized,omitempty"`
 	SeenKeys    []string `json:"seen_keys,omitempty"`
 	// SentEvents lists the scheduled resets already notified, newest first.
@@ -116,10 +241,12 @@ type CodexResetState struct {
 
 // State is the content of state.json.
 type State struct {
-	Version    int                     `json:"version"`
-	Groups     map[string]*GroupState  `json:"groups"`
-	Scheduler  map[string]*TargetState `json:"scheduler"`
-	CodexReset *CodexResetState        `json:"codex_reset_updates,omitempty"`
+	Version   int                     `json:"version"`
+	Groups    map[string]*GroupState  `json:"groups"`
+	Scheduler map[string]*TargetState `json:"scheduler"`
+	// CodexReset is of Did Codex Reset, AgyReset of Agy Reset.
+	CodexReset *ResetFeedState `json:"codex_reset_updates,omitempty"`
+	AgyReset   *ResetFeedState `json:"agy_reset_updates,omitempty"`
 	// CooldownNotices maps an auth index to the end of the stale CPA
 	// cooldown that was already notified, in Unix seconds.
 	CooldownNotices map[string]int64 `json:"cooldown_notices,omitempty"`
@@ -286,14 +413,23 @@ func (s *State) Target(id string) *TargetState {
 	return target
 }
 
-// StateFile reads and writes state.json. Writes go to a temporary file that
-// replaces the old file, so a crash never leaves a partly written state.
+// StateFile reads and writes state.json. Writes go to a synced temporary file
+// that replaces the old file, so a crash never leaves a partly written state.
 type StateFile struct {
 	Path string
 	mu   sync.Mutex
 }
 
+// renameFile is os.Rename; tests replace it to make moving a corrupt file fail.
+var renameFile = os.Rename
+
 // Load reads the state. A missing file yields an empty state and fresh=true.
+// A file that cannot be read yields a nil state and an error wrapping
+// ErrStateUnreadable: the caller must not save over it. A file that cannot be
+// parsed is renamed to <path>.corrupt-<YYYYMMDD-HHMMSS> and yields an empty
+// state, fresh=true and an error wrapping ErrStateCorrupt that names the
+// copy; when the rename fails the file is left in place and the error wraps
+// ErrStateUnreadable.
 func (f *StateFile) Load() (state *State, fresh bool, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -302,11 +438,15 @@ func (f *StateFile) Load() (state *State, fresh bool, err error) {
 		return NewState(), true, nil
 	}
 	if err != nil {
-		return NewState(), true, err
+		return nil, false, fmt.Errorf("读取状态文件失败: %w: %w", ErrStateUnreadable, err)
 	}
 	state = NewState()
 	if err := json.Unmarshal(raw, state); err != nil {
-		return NewState(), true, fmt.Errorf("状态文件损坏，已重建: %w", err)
+		backup := f.Path + ".corrupt-" + time.Now().Format("20060102-150405")
+		if renameErr := renameFile(f.Path, backup); renameErr != nil {
+			return nil, false, fmt.Errorf("状态文件无法解析（%v），改名为 %s 也失败: %w: %w", err, backup, ErrStateUnreadable, renameErr)
+		}
+		return NewState(), true, fmt.Errorf("状态文件无法解析，原文件已改名为 %s，已重建: %w: %w", backup, ErrStateCorrupt, err)
 	}
 	state.ensure()
 	state.restoreActiveWindows()
@@ -361,12 +501,28 @@ func (f *StateFile) Save(state *State) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(f.Path), 0o755); err != nil {
+	dir := filepath.Dir(f.Path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := f.Path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+	tmp, err := os.CreateTemp(dir, ".state-*.json")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, f.Path)
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(raw); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), f.Path)
 }

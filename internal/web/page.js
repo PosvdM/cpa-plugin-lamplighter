@@ -95,6 +95,7 @@
       key_placeholder: "CPA 管理密钥",
       key_submit: "确定",
       key_invalid: "管理密钥无效，请重新输入。",
+      key_format: "管理密钥只能包含英文字母、数字和符号。",
       refresh_all: "立即刷新全部",
       quota: "额度",
       ignition: "自动点火",
@@ -108,9 +109,10 @@
       legend_reset: "↻ 重置",
       pace_reference: "匀速参考",
       pace_extended: "匀速参考（往回延长）",
-      legend_pace_extended: "匀速参考往回延长到本周期起点（周期中途预定重置变了）",
-      legend_pooled: "多账号的服务显示合计额度，点击行查看详情，再点一次展开各账号",
-      legend_estimated: "合计中有账号缺数据，按它已有的读数和重置时间估算",
+      legend_pace_extended: "匀速参考往回延长到周期起点，起点未知时按重置时间倒推",
+      legend_pooled: "多账号的服务显示合计额度，点击行查看详情，点击 ▸ 或再点一次展开各账号",
+      legend_band: "阴影：账号间的最低到最高",
+      legend_estimated: "缺数据的时段按已有的读数和重置时间估算",
       data_table: "数据表",
       col_quota: "额度", col_account: "账号", col_latest: "最新", col_min: "最低", col_max: "最高", col_samples: "样本", col_to_reset: "距重置",
       events: "事件",
@@ -134,11 +136,15 @@
       recovery_notify: "额度恢复时通知", reset_reminder: "重置前提醒",
       recovery_notify_5h: "额度恢复时通知 · 5 小时窗口", recovery_notify_7d: "额度恢复时通知 · 7 天窗口",
       reset_reminder_5h: "重置前提醒 · 5 小时窗口", reset_reminder_7d: "重置前提醒 · 7 天窗口",
-      mode_off: "关闭", recovery_all: "每次", recovery_after_exhausted: "用完后",
+      reminder_hours: "提前（小时）",
+      reminder_hours_5h: "重置前提醒 · 提前（小时） · 5 小时窗口", reminder_hours_7d: "重置前提醒 · 提前（小时） · 7 天窗口",
+      hours_empty: "至少填一个小时数；不想提醒请选“关闭”", hours_too_many: "最多填 3 个小时数",
+      hours_invalid_5h: "填 0.5～4.5 之间的小时数，用逗号分隔", hours_invalid_7d: "填 1～167 之间的小时数，用逗号分隔",
+      mode_off: "关闭", recovery_all: "每次", recovery_after_critical: "告急后",
       reminder_all: "每次", reminder_has_remaining: "有余量",
-      mode_off_title: "关闭", recovery_all_title: "每次重置都通知", recovery_after_exhausted_title: "窗口用完后，在下一次重置时通知一次",
+      mode_off_title: "关闭", recovery_all_title: "每次重置都通知", recovery_after_critical_title: "剩余降到告急阈值及以下后，在下一次重置时通知一次",
       reminder_all_title: "每次重置前都提醒", reminder_has_remaining_title: "剩余高于告急阈值时才提醒",
-      notify_modes_hint: "“用完后”：窗口用完后，在下一次重置时通知一次。“有余量”：剩余高于告急阈值时才提醒。重置前提醒在 5 小时窗口重置前 1 小时、7 天窗口重置前 1 天发送。恢复通知附带上一周期的剩余额度，取自每次重置前 30 秒的查询。",
+      notify_modes_hint: "“告急后”：剩余降到告急阈值及以下后，在下一次重置时通知一次。“有余量”：剩余高于告急阈值时才提醒。重置前提醒按“提前（小时）”中填的时间发送，可填 1～3 个，用逗号分隔；每个时间每个周期提醒一次。恢复通知附带上一周期的剩余额度，取自每次重置前 30 秒的查询。",
       quota_queries: "额度查询",
       models_api_key: "模型列表 API key",
       models_api_key_hint: "插件用这个 key 从 CPA 读取模型列表，为自动点火选择模型；不使用自动点火时可以留空。请在 CPA 的 access.api-keys 中新建一个专用 key，不要填管理密钥。",
@@ -146,13 +152,18 @@
       passive_skip: "被动数据跳过窗口（秒）", passive_skip_max: "最多连续跳过（分钟）",
       passive_skip_hint: "整点前这段时间内已有被动数据的账号跳过本轮主动查询；设为 0 则每轮都主动查询。",
       ignition_enabled: "启用自动点火",
-      start_hour: "每日开始（时）", end_hour: "每日结束（时）", end_grace: "结束后宽限（分钟）",
+      ignition_enable_hint: "从第一次点火起每 5 小时点火一次。错过的点火时刻不补点，等下一个时刻。",
+      start_hour: "第一次点火（时）", end_hour: "最后一次点火不晚于（时）",
+      ignition_slots: "点火时刻：{0}（{1}）",
+      ignition_advanced: "高级：重置后延迟、失败重试间隔和临时错误上限",
       grace: "重置后延迟（秒）", failure_retry: "失败重试间隔（秒）", max_transient: "临时错误上限（次）",
       services: "服务", col_service: "服务", col_ignition_model: "点火模型",
       monitor_service: "监控 {0}", ignite_service: "点火 {0}", model_auto: "自动：{0}",
       ignite_groups: "{0} 点火额度组", no_ignition: "不支持点火", list_or: " 或 ",
+      shown_groups: "显示的额度组",
       codex_reset_enabled: "转发 Did Codex Reset 发布的 Codex 重置信号",
-      codex_reset_pending: "首次开启时推送当前待生效的排期",
+      agy_reset_enabled: "转发 Agy Reset 发布的 Antigravity 重置信号",
+      reset_pending: "首次开启时推送当前待生效的排期",
       chart_prefs: "额度图表", remember_chart_filters: "记住额度窗口、时间范围和排序",
       remember_chart_filters_hint: "在当前浏览器中记住“额度变化”上次选择的额度窗口、时间范围和排序；关闭后每次打开页面都使用默认选择。",
       remember_chart_expanded: "记住展开的分组",
@@ -177,25 +188,25 @@
       refresh: "刷新", refreshed: "已刷新 {0}",
       account_settings: "账号", rename: "名称",
       rename_hint: "名称写入 CPA 凭证备注的第一行，保留其余各行。留空则按邮箱区分账号；备注有多行时，清空名称须确认删除整条备注。",
-      account_order_hint: "拖动手柄调整顺序，额度卡片和图表默认顺序随之调整。拖动时按 Esc 可取消。",
+      account_order_hint: "拖动手柄调整额度卡片和图表的默认顺序，拖动时按 Esc 可取消。",
       account_name_aria: "{0} 的名称", account_weight_aria: "{0} 的权重", weight_default: "套餐默认值 {0}",
       rename_clear_note: "这个账号的备注还有其他内容。清空名称会删除整条备注，继续吗？",
-      weight: "权重", weight_hint: "同一服务有多个账号时，可设置各账号的权重，合计按权重平均剩余额度。权重须大于 0，可带小数；留空使用输入框中提示的套餐默认值。",
+      weight: "权重", weight_hint: "同一服务有多个账号时，合计按权重平均剩余额度。权重须大于 0，可带小数；留空使用输入框中提示的套餐默认值。",
       plan: "套餐：{0}", weight_invalid: "权重必须是大于 0 的数字",
       cooldown_stale: "额度已恢复，但 CPA 仍冷却到 {0}，期间的请求和点火都会被拒绝；在 CPA 管理中心清除这个账号的冷却。",
       cooldown: "CPA 冷却到 {0}（{1}）",
       blocked_5h: "5 小时额度已用完", blocked_7d: "7 天额度已用完", blocked_other: "{0}额度已用完",
       blocked_until: "{0} 重置后恢复点火", blocked_wait: "额度恢复后恢复点火",
       paused_until: "暂停至 {0}", failures: "失败 {0} 次", rolling: "窗口未开始", normal: "正常",
-      ignition_note: "每天 {0}:00 开始，之后在每次重置后 {1} 秒点火，最晚到 {2}。",
+      ignition_note: "每天在 {0} 向每个目标发一次点火请求，不管 5 小时窗口是否在计时：窗口已在计时时，这个请求不改变它的重置时间。窗口重置后 {1} 秒仍在时刻后 9 分钟内时（如上一个时刻开始的窗口），等到那时再发。时刻后 10 分钟内没点上就等下一个时刻，不补点。",
       no_targets: "没有启用点火的额度组。",
       ignite_now: "立即点火",
-      ignite_confirm: "立即向 {0} 发送一次点火请求？这会开始一个新的 5 小时窗口。",
+      ignite_confirm: "立即向 {0} 发送一次点火请求？5 小时窗口没在计时时，这会开始一个新窗口；已在计时时不改变它。",
       ignited: "{0} 点火成功",
       ev_ignite: "点火成功", ev_ignite_manual: "手动点火", ev_ignite_failed: "点火失败", ev_ignite_paused: "点火暂停", ev_model_refused: "模型被拒",
-      ev_cooldown_stale: "冷却未解除", ev_plan_change: "套餐变化", ev_notify: "已推送", ev_notify_failed: "推送失败", ev_codex_reset: "重置信号", ev_error: "错误",
+      ev_cooldown_stale: "冷却未解除", ev_plan_change: "套餐变化", ev_notify: "已推送", ev_notify_failed: "推送失败", ev_codex_reset: "重置信号", ev_agy_reset: "重置信号", ev_error: "错误",
       ev_ignited: "{0} · 下次重置 {1}",
-      ev_retry: "{0}后重试：{1}", ev_retry_cooldown: "CPA 冷却结束，{0}后重试：{1}",
+      ev_retry: "{0}后重试：{1}", ev_retry_cooldown: "CPA 冷却结束，{0}后重试：{1}", ev_retry_slot: "下一个点火时刻 {0} 重试：{1}", ev_retry_unknown: "重试时间未知：{1}",
       ev_seconds: "{0} 秒", ev_minutes: "{0} 分钟",
       ev_paused: "暂停到 {0}：{1}",
       ev_paused_auth: "暂停，等待更新凭证：{0}", ev_paused_suspended: "暂停，账号已停用：{0}",
@@ -214,7 +225,7 @@
       overview_aria: "各额度剩余百分比总览",
       ignition_lane: "点火", lane_ok: "{0} 成功", lane_failed: " · {0} 失败",
       total: "合计", total_suffix: " 合计", estimated_suffix: "（估算）", more_accounts: "　… 另 {0} 个账号",
-      pooled_note: "{0} 个账号合计，阴影为账号间的最低到最高",
+      pooled_note: "{0} 个账号合计",
       stat_total: "合计", stat_current: "当前", stat_pace: "匀速", stat_diff: "差值", stat_to_reset: "距重置",
       projected_5h: "按当前速度", projected_7d: "按本周期日均",
       legend_projection_5h: "按当前速度的延长线", legend_projection_7d: "按本周期日均的延长线", legend_hatch: "无数据或尚未到来",
@@ -229,7 +240,9 @@
       save_failed: "保存失败：{0}",
       management_key_refused: "这是 CPA 管理密钥，未保存。请填写 access.api-keys 中的 key",
       api_key_refused: "CPA 不接受这个 key，未保存。请填写 access.api-keys 中的 key",
-      load_failed: "加载失败：{0}",
+      load_failed: "加载失败：{0}", retry: "重试",
+      stale_notice: "与插件的连接中断，数据停在 {0}。", reload: "重新加载",
+      bad_response: "服务返回的不是 Lamplighter 的数据", request_timed_out: "请求超时",
       refreshed_all: "已刷新全部额度", test_sent: "测试通知已发送",
       level_full: "满", level_high: "高", level_medium: "中", level_low: "低", level_empty: "空",
       inactive: "已停用", inactive_suffix: "（已停用）", stat_last: "最后读数",
@@ -240,7 +253,7 @@
       notify_channels: "通知渠道", webhook_advanced: "高级：请求方法、请求头、请求体和成功条件", alert_rules: "提醒规则",
       ignition_off: "自动点火已关闭，这些设置暂不生效。",
       ignition_models_hint: "选择点火模型需要“高级”中的模型列表 API key。",
-      monitor_hint: "勾选要监控额度的服务。",
+      monitor_hint: "勾选要监控额度的服务。取消勾选的额度组不在额度页显示，也不发送额度通知。",
       save_saved: "已保存", save_saving: "保存中…",
       save_field_failed: "✕ {0}保存失败", save_failure_reason: "：{0}", save_failed_compact: "✕ 保存失败", save_more_failed: "（另有 {0} 项失败）", save_order: "排序",
       save_waiting: "已保存，等待生效", save_applied: "已生效", save_unconfirmed: "未确认生效",
@@ -268,6 +281,7 @@
       key_placeholder: "CPA management key",
       key_submit: "OK",
       key_invalid: "The management key is not valid. Enter it again.",
+      key_format: "The management key can only contain English letters, digits and symbols.",
       refresh_all: "Refresh all",
       quota: "Quota",
       ignition: "Ignition",
@@ -281,9 +295,10 @@
       legend_reset: "↻ reset",
       pace_reference: "Even pace",
       pace_extended: "Even pace (extended back)",
-      legend_pace_extended: "Even pace extended back to the cycle start (the reset moved within the cycle)",
-      legend_pooled: "Services with several accounts show their total; click a row for details, click again to list the accounts",
-      legend_estimated: "An account of the total is missing data; estimated from its readings and reset time",
+      legend_pace_extended: "Even pace extended back to the cycle start, counted back from the reset where the start is unknown",
+      legend_pooled: "Services with several accounts show their total; click a row for details, and click ▸ or the row again to list the accounts",
+      legend_band: "Shade: the lowest to the highest account",
+      legend_estimated: "Missing stretches are estimated from the readings and reset times",
       data_table: "Data table",
       col_quota: "Quota", col_account: "Account", col_latest: "Latest", col_min: "Lowest", col_max: "Highest", col_samples: "Samples", col_to_reset: "Until reset",
       events: "Events",
@@ -307,11 +322,15 @@
       recovery_notify: "Notify when quota recovers", reset_reminder: "Remind before resets",
       recovery_notify_5h: "Notify when quota recovers · 5-hour window", recovery_notify_7d: "Notify when quota recovers · 7-day window",
       reset_reminder_5h: "Remind before resets · 5-hour window", reset_reminder_7d: "Remind before resets · 7-day window",
-      mode_off: "Off", recovery_all: "Always", recovery_after_exhausted: "After out",
+      reminder_hours: "Hours before",
+      reminder_hours_5h: "Remind before resets · Hours before · 5-hour window", reminder_hours_7d: "Remind before resets · Hours before · 7-day window",
+      hours_empty: "Enter at least one number of hours. To stop reminders, choose Off", hours_too_many: "Enter at most 3 numbers of hours",
+      hours_invalid_5h: "Enter hours from 0.5 to 4.5, separated by commas", hours_invalid_7d: "Enter hours from 1 to 167, separated by commas",
+      mode_off: "Off", recovery_all: "Always", recovery_after_critical: "If critical",
       reminder_all: "Always", reminder_has_remaining: "If left",
-      mode_off_title: "Off", recovery_all_title: "Notify at every reset", recovery_after_exhausted_title: "After the window runs out, notify once at its next reset",
+      mode_off_title: "Off", recovery_all_title: "Notify at every reset", recovery_after_critical_title: "After the remaining quota falls to or below the Critical threshold, notify once at the next reset",
       reminder_all_title: "Remind before every reset", reminder_has_remaining_title: "Remind only when more than the Critical threshold is left",
-      notify_modes_hint: "\"After out\": after the window runs out, notify once at its next reset. \"If left\": remind only when more than the Critical threshold is left. Reminders are sent 1 hour before a 5-hour window resets and 1 day before a 7-day window resets. Recovery notifications include what was left of the ended cycle, from the query 30 seconds before every reset.",
+      notify_modes_hint: "\"If critical\": after the remaining quota falls to or below the Critical threshold, notify once at the next reset. \"If left\": remind only when more than the Critical threshold is left. Reminders are sent at the times in \"Hours before\"; enter 1 to 3, separated by commas, and each is sent once per cycle. Recovery notifications include what was left of the ended cycle, from the query 30 seconds before every reset.",
       quota_queries: "Quota queries",
       models_api_key: "Model list API key",
       models_api_key_hint: "The plugin reads CPA's model list with this key to pick ignition models; without ignition it can stay empty. Create a dedicated key in CPA's access.api-keys rather than using the management key.",
@@ -319,13 +338,18 @@
       passive_skip: "Passive data window (s)", passive_skip_max: "Longest skip (min)",
       passive_skip_hint: "Accounts with passive data within this time before a slot skip that active query; 0 queries every time.",
       ignition_enabled: "Enable ignition",
-      start_hour: "Daily start (hour)", end_hour: "Daily end (hour)", end_grace: "Grace after end (min)",
+      ignition_enable_hint: "Ignition runs every 5 hours from the first one. A missed ignition time is not made up for; ignition waits for the next one.",
+      start_hour: "First ignition (hour)", end_hour: "Last ignition no later than (hour)",
+      ignition_slots: "Ignition times: {0} ({1})",
+      ignition_advanced: "Advanced: delay after reset, retry after failure and transient error limit",
       grace: "Delay after reset (s)", failure_retry: "Retry after failure (s)", max_transient: "Transient error limit",
       services: "Services", col_service: "Service", col_ignition_model: "Ignition model",
       monitor_service: "Monitor {0}", ignite_service: "Ignite {0}", model_auto: "Auto: {0}",
       ignite_groups: "{0} ignition groups", no_ignition: "No ignition", list_or: " or ",
+      shown_groups: "Quota groups shown",
       codex_reset_enabled: "Forward Codex reset signals published by Did Codex Reset",
-      codex_reset_pending: "When first turned on, send the pending schedule",
+      agy_reset_enabled: "Forward Antigravity reset signals published by Agy Reset",
+      reset_pending: "When first turned on, send the pending schedule",
       chart_prefs: "Quota chart", remember_chart_filters: "Remember the window, range and order",
       remember_chart_filters_hint: "This browser remembers the quota window, time range and order last chosen in the quota history. When off, the page opens with the default choices.",
       remember_chart_expanded: "Remember expanded groups",
@@ -350,25 +374,25 @@
       refresh: "Refresh", refreshed: "Refreshed {0}",
       account_settings: "Accounts", rename: "Name",
       rename_hint: "Names are saved as the first line of the CPA credential note; other lines are kept. Leave the name empty to distinguish accounts by email. Clearing a name on a multiline note requires confirmation to delete the whole note.",
-      account_order_hint: "Drag a handle to set the default order of quota cards and charts. Press Esc during a drag to cancel.",
+      account_order_hint: "Drag a handle to set the default order of quota cards and charts; press Esc during a drag to cancel.",
       account_name_aria: "Name of {0}", account_weight_aria: "Weight of {0}", weight_default: "Plan default: {0}",
       rename_clear_note: "The note of this account has more lines. Clearing the name deletes the whole note. Continue?",
-      weight: "Weight", weight_hint: "For services with several accounts, the total averages their remaining quota by weight. Weights must be above 0; decimals are allowed. Leave a field empty to use the plan default shown in it.",
+      weight: "Weight", weight_hint: "For services with several accounts, the total averages their remaining quota by weight. Weights must be above 0 and may have decimals; an empty field uses the plan default shown in it.",
       plan: "Plan: {0}", weight_invalid: "The weight must be a number above 0",
       cooldown_stale: "Quota is back, but CPA cools this account down until {0} and rejects requests and ignition until then. Clear the cooldown in the CPA Management Center.",
       cooldown: "CPA cooldown until {0} ({1})",
       blocked_5h: "5-hour quota used up", blocked_7d: "7-day quota used up", blocked_other: "{0} quota used up",
       blocked_until: "Ignition resumes after the reset at {0}", blocked_wait: "Ignition resumes when the quota recovers",
       paused_until: "Paused until {0}", failures: "{0} failures", rolling: "Window not started", normal: "Normal",
-      ignition_note: "Starts at {0}:00 every day, then ignites {1} seconds after each reset, until {2}.",
+      ignition_note: "Sends every target one ignition request at {0} every day, whether its 5-hour window is running or not: a request into a running window does not change its reset. A window whose reset plus {1} seconds is still within 9 minutes after the time (such as the one the previous time started) gets the request then. A time missed by more than 10 minutes is not made up for.",
       no_targets: "No quota group has ignition enabled.",
       ignite_now: "Ignite now",
-      ignite_confirm: "Send an ignition request to {0} now? This starts a new 5-hour window.",
+      ignite_confirm: "Send an ignition request to {0} now? It starts a new 5-hour window when none is running, and leaves a running one as it is.",
       ignited: "{0} ignited",
       ev_ignite: "Ignited", ev_ignite_manual: "Manual ignition", ev_ignite_failed: "Ignition failed", ev_ignite_paused: "Ignition paused", ev_model_refused: "Model refused",
-      ev_cooldown_stale: "Cooldown not cleared", ev_plan_change: "Plan changed", ev_notify: "Notified", ev_notify_failed: "Notification failed", ev_codex_reset: "Reset signal", ev_error: "Error",
+      ev_cooldown_stale: "Cooldown not cleared", ev_plan_change: "Plan changed", ev_notify: "Notified", ev_notify_failed: "Notification failed", ev_codex_reset: "Reset signal", ev_agy_reset: "Reset signal", ev_error: "Error",
       ev_ignited: "{0} · next reset {1}",
-      ev_retry: "Retrying in {0}: {1}", ev_retry_cooldown: "Retrying when the CPA cooldown ends, in {0}: {1}",
+      ev_retry: "Retrying in {0}: {1}", ev_retry_cooldown: "Retrying when the CPA cooldown ends, in {0}: {1}", ev_retry_slot: "Retrying at the next ignition time, {0}: {1}", ev_retry_unknown: "Retry time unknown: {1}",
       ev_seconds: "{0} s", ev_minutes: "{0} min",
       ev_paused: "Paused until {0}: {1}",
       ev_paused_auth: "Paused until the credential is updated: {0}", ev_paused_suspended: "Paused, account suspended: {0}",
@@ -387,7 +411,7 @@
       overview_aria: "Remaining quota overview",
       ignition_lane: "Ignition", lane_ok: "{0} succeeded", lane_failed: " · {0} failed",
       total: "Total", total_suffix: " total", estimated_suffix: " (estimated)", more_accounts: "　… {0} more accounts",
-      pooled_note: "Total of {0} accounts; the shade spans the lowest to the highest account",
+      pooled_note: "Total of {0} accounts",
       stat_total: "Total", stat_current: "Now", stat_pace: "Even pace", stat_diff: "Difference", stat_to_reset: "Until reset",
       projected_5h: "At the current rate", projected_7d: "At this cycle's daily average",
       legend_projection_5h: "Projection at the current rate", legend_projection_7d: "Projection at this cycle's daily average", legend_hatch: "No data, or not yet",
@@ -402,7 +426,9 @@
       save_failed: "Could not save: {0}",
       management_key_refused: "This is the CPA management key, so it was not saved. Enter a key from access.api-keys",
       api_key_refused: "CPA does not accept this key, so it was not saved. Enter a key from access.api-keys",
-      load_failed: "Could not load: {0}",
+      load_failed: "Could not load: {0}", retry: "Retry",
+      stale_notice: "Lost the connection to the plugin; the data stands as of {0}.", reload: "Reload",
+      bad_response: "The server did not answer with Lamplighter data", request_timed_out: "The request timed out",
       refreshed_all: "Refreshed all quota", test_sent: "Test notification sent",
       level_full: "Full", level_high: "High", level_medium: "Medium", level_low: "Low", level_empty: "Empty",
       inactive: "Inactive", inactive_suffix: " (inactive)", stat_last: "Last reading",
@@ -413,7 +439,7 @@
       notify_channels: "Notification channels", webhook_advanced: "Advanced: method, headers, body and success condition", alert_rules: "Alert rules",
       ignition_off: "Ignition is off, so these settings do not apply for now.",
       ignition_models_hint: "Picking ignition models needs the model list API key under Advanced.",
-      monitor_hint: "Check the services whose quota to monitor.",
+      monitor_hint: "Check the services whose quota to monitor. Unchecked quota groups do not show on the quota page and send no quota notifications.",
       save_saved: "Saved", save_saving: "Saving…",
       save_field_failed: "✕ {0} save failed", save_failure_reason: ": {0}", save_failed_compact: "✕ Save failed", save_more_failed: " ({0} more failed)", save_order: "Order",
       save_waiting: "Saved; waiting to take effect", save_applied: "In effect", save_unconfirmed: "Not confirmed in effect",
@@ -485,9 +511,11 @@
     renderRangeButtons();
     renderMaskButton();
     renderCardsSnapshot();
+    if (loadState && loadState.state && !$("load-section").hidden) renderLoadCard();
     if (status) {
       renderStatus();
       $("timezone-note").textContent = timezoneText();
+      renderIgnitionSlots();
       reportLanguage();
     }
     if (status && history) renderChart();
@@ -500,7 +528,7 @@
     if (!status || status.language === lang || reportingLanguage) return;
     reportingLanguage = true;
     api("POST", API + "/language", { language: lang }).then(function (data) {
-      if (data.status) { status = data.status; renderLanguageNote(); }
+      if (data.status) useStatus(data.status);
     }).catch(function () { /* retried on the next status refresh */ }).then(function () { reportingLanguage = false; });
   }
 
@@ -532,44 +560,78 @@
     }
   }
 
-  // timeout, in milliseconds, aborts a request that takes longer.
-  function api(method, path, body, timeout) {
+  // timeout, in milliseconds, aborts a request that takes longer; so does
+  // signal, an AbortSignal, when it aborts.
+  function api(method, path, body, timeout, signal) {
+    var sentKey = key;
     var opts = { method: method, headers: { "Authorization": "Bearer " + key, "Accept": "application/json" } };
     if (body !== undefined) {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body);
     }
-    var timer = null;
-    if (timeout && window.AbortController) {
+    var timer = null, expired = false;
+    if ((timeout || signal) && window.AbortController) {
       var abort = new AbortController();
       opts.signal = abort.signal;
-      timer = setTimeout(function () { abort.abort(); }, timeout);
+      if (timeout) timer = setTimeout(function () { expired = true; abort.abort(); }, timeout);
+      if (signal && signal.aborted) abort.abort();
+      else if (signal) signal.addEventListener("abort", function () { abort.abort(); });
     }
     var done = function () { clearTimeout(timer); };
+    var timedOut = function (err) {
+      throw expired ? new Error(translate("request_timed_out")) : err;
+    };
     return fetch(path, opts).then(function (res) {
       return res.json().catch(function (err) {
-        // A body cut off by the timeout is no answer.
+        // A body cut off by the timeout is no answer. A success whose body
+        // is not JSON, such as the login page of a proxy, is not one either.
         if (opts.signal && opts.signal.aborted) throw err;
+        if (res.ok) throw new Error(translate("bad_response"));
         return {};
       }).then(function (data) {
+        if (!data || typeof data !== "object") data = res.ok ? null : {};
+        if (!data) throw new Error(translate("bad_response"));
         if (res.status === 401) {
-          askForKey(translate("key_invalid"));
+          if (sentKey === key) askForKey(translate("key_invalid"));
           throw new Error("unauthorized");
         }
         if (!res.ok) throw new Error(data.error || data.message || ("HTTP " + res.status));
         return data;
       });
-    }).then(function (data) { done(); return data; }, function (err) { done(); throw err; });
+    }).catch(timedOut).then(function (data) { done(); return data; }, function (err) { done(); throw err; });
   }
 
+  // A key a request header can carry: printable ASCII, spaces inside
+  // included (the ends are trimmed). The browser refuses to send others,
+  // such as one pasted with Chinese text, without a 401.
+  function validKey(value) { return /^[\x20-\x7e]+$/.test(value); }
+
+  // A page that has taken anything from a key (pagePrepared) never takes
+  // another one: it loads anew, which drops the requests of the old key
+  // still under way with all they could change. The stored key stays, so
+  // the reloaded page asks with the reason. A page that has taken nothing
+  // shows the key form. Either way the load under way is cancelled, so it
+  // does not show the page meanwhile.
   function askForKey(message) {
+    cancelLoad();
+    hideContent();
+    if (pagePrepared) {
+      location.reload();
+      return;
+    }
     key = "";
-    sessionStorage.removeItem(KEY_STORE);
-    $("app").hidden = true;
+    try { sessionStorage.removeItem(KEY_STORE); } catch (err) {}
+    setLoadState("");
     $("key-section").hidden = false;
     $("key-error").hidden = !message;
     $("key-error").textContent = message || "";
   }
+
+  // The buttons of the cards and of the ignition table are drawn anew with
+  // every status. Their state is kept by action, such as "ignite:<target>"
+  // or "refresh:<auth_index>": the button drawn last (button) and a request
+  // under way (busy, see runAction).
+  var actions = {};
 
   var toastTimer = null;
   function toast(message) {
@@ -581,10 +643,37 @@
     toastTimer = setTimeout(function () { node.hidden = true; }, 5000);
   }
 
-  // Times are shown in the plugin's time zone, like notifications.
-  function offsetSeconds() {
+  // The status names a time zone only when the config sets one; without
+  // one it says "Local", the time zone of the CPA process.
+  function zoneSet(st) {
+    return !!(st && st.timezone && st.timezone !== "Local");
+  }
+
+  // Times are shown in the plugin's time zone, like notifications. A
+  // configured zone takes the offset it has at time t (now when t is not
+  // given), so a time across a daylight saving change, as a retry at the
+  // next ignition time, reads as the clock will show then. The status gives
+  // the plugin's offset now (utc_offset_seconds), used without a configured
+  // zone and when the browser does not know the zone.
+  function offsetSeconds(t) {
+    var at = t ? t.getTime() : Date.now();
+    if (zoneSet(status)) {
+      var zones = offsetSeconds.zones || (offsetSeconds.zones = {});
+      try {
+        var format = zones[status.timezone] || (zones[status.timezone] = new Intl.DateTimeFormat("en-US", {
+          timeZone: status.timezone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+        }));
+        var parts = {};
+        format.formatToParts(new Date(at)).forEach(function (part) { parts[part.type] = Number(part.value); });
+        var wall = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour % 24, parts.minute, parts.second);
+        var zoned = Math.round((wall - Math.floor(at / 1000) * 1000) / 1000);
+        if (isFinite(zoned)) return zoned;
+      } catch (e) {
+        // A zone the browser does not know.
+      }
+    }
     var value = status ? Number(status.utc_offset_seconds) : NaN;
-    return isFinite(value) ? value : -new Date().getTimezoneOffset() * 60;
+    return isFinite(value) ? value : -(t || new Date()).getTimezoneOffset() * 60;
   }
 
   function parseTime(value) {
@@ -596,7 +685,7 @@
 
   function pad(n) { return (n < 10 ? "0" : "") + n; }
 
-  function shifted(t) { return new Date(t.getTime() + offsetSeconds() * 1000); }
+  function shifted(t) { return new Date(t.getTime() + offsetSeconds(t) * 1000); }
 
   function fmtDateTime(t) {
     if (!t) return "—";
@@ -648,7 +737,7 @@
   // Bars and the chart color quota in five levels: empty at 0% and full at
   // 100%, judged on the raw value, so 99.6% is not full; between them low,
   // medium and high, split by the first two notification thresholds, the
-  // same split as the 🟡 and 🔴 notifications. Cards, chart bands, swatches,
+  // same split as the 🟡 and 🟠 notifications. Cards, chart bands, swatches,
   // tooltips and the legend all use quotaLevel.
   function quotaThresholds() {
     var cfg = status && status.config ? status.config : {};
@@ -721,38 +810,39 @@
   function accountAlias(index) { return translate("account_n", index + 1); }
 
   // The names that tell accounts apart: titles, emails, credential file
-  // names and group labels of the current accounts, and the labels of
-  // events and history series, which keep the names of renamed and deleted
-  // accounts; without the provider and group names they share. Longest
-  // first, so an email wins over a part of it.
+  // names, account names (the first line of note, whole where the title
+  // cuts it) and group labels of the current accounts, the labels of
+  // events, which keep the names of renamed and deleted accounts, and the
+  // labels and pins of history series, which can name an account the
+  // status does not list yet; without the provider and group names they
+  // share. A name made of a shared name and the suffix of an account, such
+  // as "Claude#rk" or "Claude / GPT#main", counts only by its suffix
+  // ("#rk"), so masking blurs the suffix and leaves the service readable,
+  // as in "Claude#rk" of a Claude account with several quota groups in the
+  // chart's table and the detail heading. Longest first, so an email wins
+  // over a part of it.
   function accountSecrets() {
     var common = {}, found = {};
     providerList().forEach(function (p) { common[p.title] = true; common[p.id] = true; });
     var accounts = (status && status.accounts) || [];
     accounts.forEach(function (a) { (a.groups || []).forEach(function (g) { common[g.source_label] = true; }); });
+    var add = function (name) {
+      name = typeof name === "string" ? name.trim() : "";
+      var at = name.indexOf("#");
+      if (at > 0 && common[name.slice(0, at)]) name = name.slice(at);
+      if (name.length >= 2 && !common[name]) found[name] = true;
+    };
     accounts.forEach(function (a) {
-      var names = [a.title, a.email, a.name];
-      (a.groups || []).forEach(function (g) { names.push(g.label); });
-      names.forEach(function (name) {
-        name = typeof name === "string" ? name.trim() : "";
-        if (name.length >= 2 && !common[name]) found[name] = true;
-      });
+      [a.title, a.email, a.name, String(a.note || "").split(/\r?\n/)[0]].forEach(function (name) { add(name); });
+      (a.groups || []).forEach(function (g) { add(g.label); });
     });
     var past = [];
     ((status && status.events) || []).concat((history && history.events) || []).forEach(function (ev) { past.push(ev.label); });
-    // A series of a quota group no current account has lost its metadata:
-    // the history names it by the internal group key, which identifies the
-    // account, so its names count whatever they look like.
-    var groups = {};
-    accounts.forEach(function (a) { (a.groups || []).forEach(function (g) { groups[g.key] = true; }); });
     ((history && history.series) || []).forEach(function (s) {
       if (s.label !== s.source_label) past.push(s.label);
-      if (!groups[s.group]) past.push(s.label, s.source_label, s.group);
+      past.push(s.auth_index);
     });
-    past.forEach(function (name) {
-      name = typeof name === "string" ? name.trim() : "";
-      if (name.length >= 2 && !common[name]) found[name] = true;
-    });
+    past.forEach(function (name) { add(name); });
     return Object.keys(found).sort(function (a, b) { return b.length - a.length; });
   }
 
@@ -869,7 +959,8 @@
     var css = Array.prototype.map.call(document.querySelectorAll("style"), function (s) { return s.textContent; }).join("\n");
     var root = document.documentElement, theme = root.getAttribute("data-theme");
     var markup = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + w * scale + "\" height=\"" + h * scale + "\" viewBox=\"0 0 " + w + " " + h + "\"" +
-      (theme ? " data-theme=\"" + theme + "\"" : "") + " class=\"" + root.className + "\" lang=\"" + root.lang + "\">" +
+      (theme ? " data-theme=\"" + theme + "\"" : "") +
+      " class=\"" + root.className + "\" lang=\"" + root.lang + "\">" +
       "<style><![CDATA[" + css.split("]]>").join("]]]]><![CDATA[>") + "]]></style>" +
       "<foreignObject x=\"0\" y=\"0\" width=\"" + w + "\" height=\"" + h + "\">" + new XMLSerializer().serializeToString(frame) + "</foreignObject></svg>";
     return new Promise(function (resolve, reject) {
@@ -937,7 +1028,8 @@
     var parts = [];
     var last = parseTime(status.last_poll), next = parseTime(status.next_poll);
     if (last) parts.push(translate("last_poll", fmtClock(last), fmtAgo(last)));
-    if (next) parts.push(translate("next_poll", fmtClock(next), fmtIn(next)));
+    // Without new statuses the next query is not known to come.
+    if (next && statusFailures < STATUS_FAILURES_STALE) parts.push(translate("next_poll", fmtClock(next), fmtIn(next)));
     var meta = $("meta");
     clear(meta);
     meta.appendChild(document.createTextNode("v" + status.version));
@@ -1002,16 +1094,18 @@
     ]);
   }
 
+  // The foot of a group gives the source and the time of its latest reading.
   function freshness(group) {
-    var latest = null, source = "";
+    var latest = null, pick = null;
     (group.windows || []).forEach(function (w) {
       var t = parseTime(w.observed_at);
-      if (t && (!latest || t > latest)) { latest = t; source = w.source; }
+      if (t && (!latest || t > latest)) { latest = t; pick = w; }
     });
-    if (!latest) return null;
+    if (!pick) return null;
+    var source = pick.source === "passive" ? "passive" : "active";
     return el("div", { class: "group-foot" }, [
-      el("span", { class: "source source-" + source, text: source === "passive" ? translate("source_passive") : translate("source_active") }),
-      el("span", { text: translate("updated", fmtAgo(latest)) })
+      el("span", { class: "source source-" + source, text: translate("source_" + source) }),
+      el("span", { title: fmtDateTime(latest), text: translate("updated", fmtAgo(latest)) })
     ]);
   }
 
@@ -1050,8 +1144,8 @@
       return patchConfig({ account_order: names }).then(function (token) {
         showApplied(say, token);
         if (pendingOrder && pendingOrder.join("\n") === names.join("\n")) pendingOrder = null;
-        return loadConfig();
-      }).catch(function (err) {
+        return rereadConfig();
+      }, function (err) {
         if (pendingOrder && pendingOrder.join("\n") === names.join("\n")) pendingOrder = null;
         say("failed", err.message);
         if (err.message !== "unauthorized") toast(translate("order_failed", err.message));
@@ -1264,19 +1358,29 @@
     // several accounts.
     var counts = {};
     status.accounts.forEach(function (a) { counts[a.provider] = (counts[a.provider] || 0) + 1; });
+    var hidden = hiddenGroups();
     status.accounts.forEach(function (account, index) {
+      // A group without windows is a retired pool the plugin keeps so old
+      // readings cannot bring it back; it has nothing to show.
+      var live = (account.groups || []).filter(function (g) { return (g.windows || []).length; });
+      var groups = live.filter(function (g) { return !groupHidden(hidden, account.provider, g.source_label); });
+      // An account whose quota groups are all hidden shows no card.
+      if (!groups.length && live.length) return;
       var card = el("div", { class: "card account", "data-account": account.name });
       var pooledAccount = counts[account.provider] > 1, weight = accountWeight(account);
-      var refresh = el("button", { type: "button", class: "btn btn-ghost btn-sm no-snapshot", text: translate("refresh"), onclick: function () {
-        runAction(refresh, API + "/refresh", { auth_index: account.auth_index }, translate("refreshed", account.title));
-      } });
+      var action = "refresh:" + account.auth_index, refreshState = actions[action] || (actions[action] = {});
+      var refresh = el("button", { type: "button", class: "btn btn-ghost btn-sm no-snapshot", text: translate("refresh"),
+        disabled: !!refreshState.busy, onclick: function () {
+          runAction(refresh, API + "/refresh", { auth_index: account.auth_index }, translate("refreshed", account.title), action);
+        } });
+      refreshState.button = refresh;
       card.appendChild(el("div", { class: "account-head" }, [
         el("span", { class: "type-badge type-" + account.provider }, maskedNodes(account.title).concat(
           pooledAccount && weight !== 1 ? [el("span", { class: "account-weight", title: translate("weight"), text: "×" + fmtWeight(weight) })] : []
         )),
         el("span", { class: "account-email " + SENSITIVE, title: masked ? null : account.email || account.name, text: account.email || account.name })
       ]));
-      (account.groups || []).forEach(function (group) {
+      groups.forEach(function (group) {
         var block = el("div", { class: "quota-group" });
         if (group.source_label && group.source_label !== providerTitle(account.provider)) {
           block.appendChild(el("div", { class: "group-title", text: group.source_label }));
@@ -1295,8 +1399,7 @@
       if (account.error) card.appendChild(el("div", { class: "error-text" }, maskedNodes(account.error)));
       card.appendChild(el("div", { class: "account-head cell-note" }, [
         el("span", { class: "cell-note", text: account.plan ? translate("plan", account.plan) : "" }),
-        refresh,
-        snapshotButton("snapshot_card", function () { return [card]; })
+        refresh, snapshotButton("snapshot_card", function () { return [card]; })
       ]));
       box.appendChild(card);
     });
@@ -1316,6 +1419,46 @@
     return { kind: "success", text: tr("normal") };
   }
 
+  // The hours of the daily ignition slots (ignite.Schedule.SlotHours): every
+  // 5 hours from start_hour, the last one not after end_hour, which is on
+  // the next day when it is not after start_hour. A slot at the next
+  // start_hour belongs to the next day. The hours are clock hours: on a day
+  // daylight saving time skips one of them, the engine has no slot at that
+  // hour (ignite.Schedule.daySlots), and the note still lists it.
+  function ignitionSlots(ignition) {
+    var start = ignition.start_hour || 0, end = ignition.end_hour || 0, out = [];
+    if (end <= start) end += 24;
+    for (var hour = start; hour <= end && hour < start + 24; hour += 5) out.push(hour % 24);
+    return out;
+  }
+
+  // An hour of the ignition hours as the form has it: an integer of the
+  // field, kept in 0-23 like config.Parse does, else fallback, the hour in
+  // effect.
+  function slotHour(input, fallback) {
+    var value = input && String(input.value).trim() !== "" ? Number(input.value) : NaN;
+    if (!Number.isInteger(value)) value = Math.floor(Number(fallback)) || 0;
+    return Math.min(23, Math.max(0, value));
+  }
+
+  // "Ignition times: 07:00 · 12:00 · 17:00 · 22:00 (Asia/Singapore)": the
+  // slots of ignition (ignitionSlots), in the time zone set, else the
+  // offset of the CPA server, as "UTC+8".
+  function ignitionSlotsText(ignition, st) {
+    var times = ignitionSlots(ignition).map(function (hour) { return pad(hour) + ":00"; }).join(" · ");
+    return translate("ignition_slots", times, zoneSet(st) ? st.timezone : "UTC" + utcOffset(Number(st && st.utc_offset_seconds) || 0));
+  }
+
+  // The ignition times under the hours of the settings, following the
+  // fields as they are typed.
+  function renderIgnitionSlots() {
+    var form = $("settings").elements, ignition = (status && status.config && status.config.ignition) || {};
+    $("ignition-slots").textContent = ignitionSlotsText({
+      start_hour: slotHour(form["ignition.start_hour"], ignition.start_hour),
+      end_hour: slotHour(form["ignition.end_hour"], ignition.end_hour)
+    }, status);
+  }
+
   // The ignition card shows only while ignition is on.
   function renderTargets() {
     var body = $("targets");
@@ -1323,23 +1466,24 @@
     var ignition = (status.config && status.config.ignition) || {};
     $("ignition-card").hidden = !ignition.enabled;
     if (!ignition.enabled) return;
-    var endMinutes = (ignition.end_hour || 0) * 60 + (ignition.end_grace_minutes || 0);
-    $("ignition-note").textContent = translate("ignition_note", pad(ignition.start_hour), ignition.grace_seconds, pad(Math.floor(endMinutes / 60) % 24) + ":" + pad(endMinutes % 60));
+    $("ignition-note").textContent = translate("ignition_note", ignitionSlots(ignition).map(function (hour) { return pad(hour) + ":00"; }).join(lang === "zh" ? "、" : ", "), ignition.grace_seconds);
     if (!status.targets.length) {
       body.appendChild(el("tr", {}, [el("td", { colspan: "7", class: "empty", text: translate("no_targets") })]));
       return;
     }
     status.targets.forEach(function (t) {
-      var st = targetStatus(t);
-      var button = el("button", { type: "button", class: "btn btn-secondary btn-sm", text: translate("ignite_now"), onclick: function () {
-        if (!confirm(translate("ignite_confirm", t.label))) return;
-        runAction(button, API + "/ignite", { target: t.key }, translate("ignited", t.label));
+      var st = targetStatus(t), title = groupTitle(t.key, t.label);
+      var action = "ignite:" + t.key, state = actions[action] || (actions[action] = {});
+      var button = el("button", { type: "button", class: "btn btn-secondary btn-sm", text: translate("ignite_now"), disabled: !!state.busy, onclick: function () {
+        if (!confirm(translate("ignite_confirm", title))) return;
+        runAction(button, API + "/ignite", { target: t.key }, translate("ignited", title), action);
       } });
+      state.button = button;
       var next = parseTime(t.next_due), reset = parseTime(t.reset), last = parseTime(t.last_success);
       var statusCell = el("td", {}, [badge(st.kind, st.text)]);
       if (st.title) statusCell.appendChild(el("div", { class: "cell-note" }, maskedNodes(st.title)));
       body.appendChild(el("tr", {}, [
-        el("td", { class: "strong" }, maskedNodes(t.label)),
+        el("td", { class: "strong" }, maskedNodes(title)),
         el("td", { class: "mono", text: next ? fmtDateTimeDay(next) : "—" }),
         el("td", { class: "mono", text: reset ? fmtDateTimeDay(reset) : "—" }),
         el("td", { class: "mono", text: last ? fmtDateTime(last) : "—" }),
@@ -1355,7 +1499,7 @@
   // Badge style per event type; the label is ev_<kind> in the dictionary.
   var EVENT_TYPES = {
     ignite: "success", ignite_manual: "success", ignite_failed: "warning", ignite_paused: "failure", model_refused: "warning",
-    cooldown_stale: "warning", plan_change: "warning", notify: "muted", notify_failed: "warning", codex_reset: "muted", error: "failure",
+    cooldown_stale: "warning", plan_change: "warning", notify: "muted", notify_failed: "warning", codex_reset: "muted", agy_reset: "muted", error: "failure",
     reset: "success", exhausted: "warning", credential_invalid: "failure", credential_restored: "success"
   };
   var EVENTS_COLLAPSED = 12, EVENTS_MAX = 100;
@@ -1372,15 +1516,19 @@
   var NOTIFY_TRIGGERS = {
     recovery: ["reset"], circuit: ["ignite_paused"], cooldown: ["cooldown_stale"], plan: ["plan_change"],
     credential: ["credential_invalid"], suspended: ["credential_invalid"], rate_limited: ["credential_invalid"],
-    credential_ok: ["credential_restored"], codex_reset: ["codex_reset"]
+    credential_ok: ["credential_restored"], codex_reset: ["codex_reset"], agy_reset: ["agy_reset"]
   };
+  // The sites whose reset signals are forwarded, by the kind of their events
+  // and notifications, which concern no account.
+  var RESET_SITES = { codex_reset: "Did Codex Reset", agy_reset: "Agy Reset" };
   // How long, in seconds, a notification may follow its event, as [from,
   // to]. Notifications that failed are retried with later polls for up to
-  // an hour, so most kinds allow 70 minutes. Did Codex Reset records its
-  // event after sending, so its notifications come a little before it.
+  // an hour, so most kinds allow 70 minutes. Reset signals record their
+  // event after sending, so their notifications come a little before it.
   var NOTIFY_LAG = {
     recovery: [0, 4200], circuit: [0, 4200], cooldown: [0, 4200], plan: [0, 4200], credential: [0, 4200],
-    suspended: [0, 4200], rate_limited: [0, 4200], credential_ok: [0, 4200], codex_reset: [-300, 300]
+    suspended: [0, 4200], rate_limited: [0, 4200], credential_ok: [0, 4200], codex_reset: [-300, 300],
+    agy_reset: [-300, 300]
   };
   // An ignition pause this many seconds from a credential problem of the
   // same quota group is part of it and shares its row.
@@ -1394,6 +1542,104 @@
       (a.groups || []).forEach(function (g) { if (g.key === key) label = g.label; });
     });
     return label;
+  }
+
+  // The quota groups of the accounts with more than one, by group key, with
+  // the provider of the account. Their labels, such as "Claude / GPT" of an
+  // Antigravity account, name models rather than the service, so the chart,
+  // its table, the ignition table and the events name the service too. A
+  // card shows the groups under the service badge and needs no such name.
+  function sharedGroups(accounts) {
+    var out = {};
+    (accounts || []).forEach(function (a) {
+      if ((a.groups || []).length > 1) a.groups.forEach(function (g) { out[g.key] = a.provider; });
+    });
+    return out;
+  }
+
+  // The quota groups that hidden_groups of the applied config hides, as a
+  // set of "<provider>|<source label>". The cards and the chart leave them
+  // out; the plugin still queries and records them.
+  function hiddenGroups() {
+    var out = {}, list = status && status.config && status.config.hidden_groups;
+    (Array.isArray(list) ? list : []).forEach(function (id) { if (typeof id === "string") out[id] = true; });
+    return out;
+  }
+
+  // list, a saved hidden_groups, as config.Parse reads it: its strings
+  // trimmed of the white space strings.TrimSpace trims (PUBLIC_URL_TRIM),
+  // without empty ones and duplicates. A list written by hand may differ
+  // from the applied one the checkboxes show.
+  function hiddenList(list) {
+    var out = [];
+    (Array.isArray(list) ? list : []).forEach(function (id) {
+      if (typeof id !== "string") return;
+      id = id.replace(PUBLIC_URL_TRIM, "");
+      if (id && out.indexOf(id) < 0) out.push(id);
+    });
+    return out;
+  }
+
+  function groupHidden(hidden, provider, sourceLabel) {
+    return !!sourceLabel && hidden[provider + "|" + sourceLabel] === true;
+  }
+
+  // "Antigravity · " before the label of a group of sharedGroups.
+  function servicePrefix(provider) {
+    var title = provider ? providerTitle(provider) : "";
+    return title ? title + " · " : "";
+  }
+
+  // A short form of the service, for chart rows too narrow for its title:
+  // "AG" for Antigravity, the initials of a title of several words, else
+  // its first two letters.
+  var SERVICE_SHORT = { antigravity: "AG" };
+  function serviceShort(provider) {
+    if (SERVICE_SHORT[provider]) return SERVICE_SHORT[provider];
+    var title = provider ? providerTitle(provider) : "";
+    if (title.length <= 3) return title;
+    var words = title.split(/[\s-]+/).filter(Boolean);
+    return (words.length > 1 ? words.map(function (w) { return w[0]; }).join("") : title.slice(0, 2)).toUpperCase();
+  }
+
+  function shortPrefix(provider) {
+    var short = provider ? serviceShort(provider) : "";
+    return short ? short + " · " : "";
+  }
+
+  // The title of a quota group label as it shows apart from its account
+  // card, for provider as sharedGroups gives it (none for an account with
+  // one group): name, the service in front (prefix) and its short form for
+  // a narrow chart (short). A label that already names the service, such
+  // as "Claude" of the main group of a Claude account or "Antigravity#main"
+  // of a credential event, stays as it is. The chart's rows, its totals,
+  // its table, the ignition table and the events all take their titles
+  // here.
+  function groupName(provider, label) {
+    var title = provider && label ? providerTitle(provider) : "";
+    if (!title || label === title || label.indexOf(title + "#") === 0) return { name: label, prefix: "", short: "" };
+    var prefix = servicePrefix(provider);
+    return { name: prefix + label, prefix: prefix, short: shortPrefix(provider) };
+  }
+
+  // The title of the label of quota group key.
+  function groupTitle(key, label) {
+    return groupName(sharedGroups(status && status.accounts)[key], label).name;
+  }
+
+  // Events of an account rather than one of its quota groups: credential
+  // problems, their end, and their notifications. Their group key is the
+  // account's first quota group only so that the event finds its account.
+  var ACCOUNT_EVENTS = { credential_invalid: true, credential_restored: true };
+  var ACCOUNT_NOTIFY_KINDS = { credential: true, suspended: true, rate_limited: true, credential_ok: true };
+
+  // The label of an event in the list and the chart's tooltips: a quota
+  // group's label with its service as groupTitle gives it, an account's as
+  // it is.
+  function eventTitle(ev, label) {
+    if (ACCOUNT_EVENTS[ev.kind]) return label;
+    if ((ev.kind === "notify" || ev.kind === "notify_failed") && ACCOUNT_NOTIFY_KINDS[notifyKind(ev)]) return label;
+    return groupTitle(ev.group, label);
   }
 
   function retryText(seconds) {
@@ -1454,7 +1700,7 @@
     if (title.indexOf("点火已暂停") >= 0 || title.indexOf("ignition paused") >= 0) return "circuit";
     if (starts("🎫")) return "plan";
     if (title.indexOf("CPA 仍在冷却") >= 0 || title.indexOf("CPA still cooling down") >= 0) return "cooldown";
-    if (starts("🟡") || starts("🔴")) return "quota";
+    if (starts("🟡") || starts("🟠") || starts("🔴")) return "quota";
     if (starts("⏰")) return "reminder";
     return "";
   }
@@ -1506,9 +1752,9 @@
       var p = ev.params || {};
       var windows = row.notifyKind === "recovery" && p.windows ? p.windows.split(",").map(function (w) { return w.trim(); }) : null;
       var lag = NOTIFY_LAG[row.notifyKind];
-      // Did Codex Reset concerns no account: its events and notifications
+      // Reset signals concern no account: their events and notifications
       // have no quota group.
-      var global = row.notifyKind === "codex_reset";
+      var global = !!RESET_SITES[row.notifyKind];
       var hits = rows.filter(function (other) {
         var o = other.event, dt = row.t - other.t;
         if (triggers.indexOf(o.kind) < 0 || dt < lag[0] || dt > lag[1]) return false;
@@ -1601,8 +1847,13 @@
           view.tip = p.error || view.detail;
           break;
         }
-        view.detail = translate(p.cooldown ? "ev_retry_cooldown" : "ev_retry", retryText(Number(p.retry_seconds) || 0), error(p.summary, p.error));
-        view.tip = translate(p.cooldown ? "ev_retry_cooldown" : "ev_retry", retryText(Number(p.retry_seconds) || 0), p.error || "");
+        // A retry after the tolerance of the slot waits for the next slot
+        // (retry_at); retry_unknown, when the schedule finds no slot.
+        var retryAt = parseTime(p.retry_at);
+        var retryKey = p.retry_unknown === "1" ? "ev_retry_unknown" : retryAt ? "ev_retry_slot" : p.cooldown ? "ev_retry_cooldown" : "ev_retry";
+        var retryWhen = retryAt ? time(p.retry_at) : retryText(Number(p.retry_seconds) || 0);
+        view.detail = translate(retryKey, retryWhen, error(p.summary, p.error));
+        view.tip = translate(retryKey, retryWhen, p.error || "");
         break;
       case "ignite_paused":
         // A pause for an invalid credential or a suspended account has no
@@ -1618,7 +1869,7 @@
       case "notify": case "notify_failed":
         var kind = notifyKindOf || notifyKind(ev);
         if (ev.kind === "notify" && (kind === "quota" || kind === "reminder")) view.badge = translate("ev_notify_" + kind);
-        if (!view.label && kind === "codex_reset") view.label = "Did Codex Reset";
+        if (!view.label && RESET_SITES[kind]) view.label = RESET_SITES[kind];
         var title = notifyTitle(p.title, view.label);
         if (ev.kind === "notify") view.detail = title;
         else {
@@ -1632,7 +1883,7 @@
       case "plan_change":
         view.detail = p.from + " → " + p.to;
         break;
-      case "codex_reset":
+      case "codex_reset": case "agy_reset":
         view.detail = translate("ev_codex_sent", p.count);
         break;
       case "reset": case "exhausted":
@@ -1671,7 +1922,7 @@
   // The label and detail of an event, for the chart's tooltips.
   function eventParts(ev) {
     var view = eventView(ev);
-    return { label: view.label || "—", detail: view.detail };
+    return { label: eventTitle(ev, view.label) || "—", detail: view.detail };
   }
 
   // The label and detail of an event as nodes, with the account names
@@ -1681,7 +1932,7 @@
   // from the provider.
   function eventMasked(ev, view) {
     view = view || eventView(ev);
-    var label = view.label ? [el("span", { class: SENSITIVE, text: view.label })] : [document.createTextNode("—")];
+    var label = view.label ? [el("span", { class: SENSITIVE, text: eventTitle(ev, view.label) })] : [document.createTextNode("—")];
     var detail = view.whole ? [el("span", { class: SENSITIVE, text: view.detail })] : maskedNodes(view.detail, [view.label].concat(view.secrets));
     return { label: label, detail: detail };
   }
@@ -1737,8 +1988,8 @@
   }
 
   // The provider settings, built when the provider list changes: a monitor
-  // switch per provider under Services, and a row per provider in the
-  // ignition table. Providers that cannot be ignited show no ignition switch
+  // switch per provider under Services, with the quota groups to show (see
+  // renderShownGroups), and a row per provider in the ignition table. Providers that cannot be ignited show no ignition switch
   // or model; those with quota groups to choose get a row of group
   // checkboxes.
   function renderServiceRows() {
@@ -1749,9 +2000,15 @@
     clear(body);
     clear(monitors);
     list.forEach(function (p) {
-      monitors.appendChild(el("label", { class: "inline" }, [
-        el("input", { name: "providers." + p.id + ".monitor", type: "checkbox", "data-service": p.id, "data-label": "monitor_service" }),
-        el("span", { text: p.title })
+      monitors.appendChild(el("div", { class: "service-monitor" }, [
+        el("label", { class: "inline" }, [
+          el("input", { name: "providers." + p.id + ".monitor", type: "checkbox", "data-service": p.id, "data-label": "monitor_service" }),
+          el("span", { text: p.title })
+        ]),
+        el("div", { class: "shown-groups", "data-shown-groups": p.id, hidden: true }, [
+          el("span", { class: "field-label", "data-i18n": "shown_groups", text: translate("shown_groups") }),
+          el("div", { class: "checks" })
+        ])
       ]));
       var cells = [el("td", { class: "strong", text: p.title })];
       if (p.ignite) {
@@ -1796,40 +2053,150 @@
     });
   }
 
+  // The time zone the page shows times in. A change redraws the chart and
+  // the times in the settings from the data the page has.
+  function zoneKey(st) {
+    return st.timezone + "|" + st.utc_offset_seconds;
+  }
+
+  var shownZone = null;
+  function renderZoneChange() {
+    var zone = zoneKey(status), changed = shownZone !== null && zone !== shownZone;
+    shownZone = zone;
+    if (!changed) return;
+    $("timezone-note").textContent = timezoneText();
+    renderIgnitionSlots();
+    if (!history) return;
+    if (chartPointer || chartCard.contains(document.activeElement)) chartBehind = true;
+    else renderChart();
+  }
+
+  // A change of hidden_groups redraws the chart from the loaded history;
+  // the cards are drawn with every status anyway.
+  var shownHidden = null;
+  function renderHiddenChange() {
+    var key = Object.keys(hiddenGroups()).sort().join("\n"), changed = shownHidden !== null && key !== shownHidden;
+    shownHidden = key;
+    if (!changed || !history) return;
+    if (chartPointer || chartCard.contains(document.activeElement)) chartBehind = true;
+    else renderChart();
+  }
+
   function renderStatus() {
+    if (!contentReady) return;
     sortAccounts();
     checkApplied();
     renderHeader();
     renderNotices();
     // Rows built after the first fill need their values.
-    if (renderServiceRows() && settingsFilled) fillSettings({ providers: true });
+    if (renderServiceRows() && settingsFilled) fillSettings({ providers: true, hidden_groups: true });
+    // Accounts can report quota groups the checkboxes do not list yet.
+    if (settingsFilled) renderAllShownGroups(effectiveConfig(), document.activeElement);
     renderServiceText();
-    // Before the first load starts, start() loads the chosen window.
-    if (renderWindowButtons() && (history || historyLoading)) loadHistory();
+    // Before the first load starts, start() loads the chosen window. A
+    // change of the quota groups (see noteGroups) drops the cached
+    // histories, and the chart is loaded again.
+    var dropped = noteGroups();
+    if ((renderWindowButtons() || dropped) && (history || historyLoading)) loadHistory(dropped);
     renderAccounts();
     renderTargets();
     renderEvents();
     renderLanguageNote();
+    renderHiddenChange();
     renderMcp();
+    renderZoneChange();
+    renderStale();
   }
 
-  function loadStatus(timeout) {
-    return api("GET", API + "/status", undefined, timeout).then(function (data) {
-      status = data;
-      renderStatus();
-      reportLanguage();
+  function fetchStatus(timeout, signal) {
+    return api("GET", API + "/status", undefined, timeout, signal).then(function (data) {
+      if (Array.isArray(data)) throw new Error(translate("bad_response"));
+      return data;
     });
   }
 
-  function runAction(button, path, body, success) {
-    button.disabled = true;
+  // Whether data is a status as recent as the one shown, by the time the
+  // plugin made it (now). Requests for the status run side by side, such
+  // as the periodic refresh, the poll after a save and an action, and an
+  // answer can arrive after that of a later request, seconds older. A
+  // status older by 5 minutes or more is taken: the plugin's clock was set
+  // back.
+  function statusNewer(data) {
+    var made = data && parseTime(data.now), shown = status && parseTime(status.now);
+    if (!made || !shown) return true;
+    var behind = shown.getTime() - made.getTime();
+    return behind <= 0 || behind >= 300000;
+  }
+
+  // Takes a status, unless it is older than the one shown; returns whether
+  // it took it. A status taken, from any answer, ends the connection
+  // notice (statusFailures).
+  function useStatus(data) {
+    if (!statusNewer(data)) return false;
+    statusFailures = 0;
+    status = data;
+    renderStatus();
+    reportLanguage();
+    return true;
+  }
+
+  // Status refreshes that failed in a row. A plugin that restarted has a
+  // new page token, which the page reads only as it loads, so its requests
+  // fail until it loads again. From STATUS_FAILURES_STALE on, a notice at
+  // the top says since when the data stands, with a button to load the
+  // page again; the page does not reload on its own, which could repeat
+  // without end.
+  var statusFailures = 0;
+  var STATUS_FAILURES_STALE = 2;
+
+  // Reads the status. A failure counts in statusFailures, unless it is one
+  // of the poll after a save (poll), which gives up after POLL_TIMEOUT: a
+  // plugin slow to answer is no broken connection. Any status read ends
+  // the count.
+  function loadStatus(timeout, poll) {
+    return fetchStatus(timeout).then(function (data) {
+      statusFailures = 0;
+      useStatus(data);
+      renderStale();
+    }, function (err) {
+      // A 401 asks for the key instead.
+      if (!poll && err.message !== "unauthorized") statusFailures++;
+      // The relative times of the header move on.
+      if (contentReady && status) { renderHeader(); renderStale(); }
+      throw err;
+    });
+  }
+
+  function renderStale() {
+    var box = $("stale-notice");
+    clear(box);
+    box.hidden = !status || statusFailures < STATUS_FAILURES_STALE;
+    if (box.hidden) return;
+    var made = parseTime(status.now);
+    box.appendChild(el("span", { class: "notice-icon", text: "!" }));
+    box.appendChild(el("span", { class: "notice-text", text: translate("stale_notice", made ? fmtClock(made) : "—") }));
+    box.appendChild(el("button", { type: "button", class: "btn btn-secondary btn-sm", text: translate("reload"), onclick: function () { location.reload(); } }));
+  }
+
+  // action names the state of the button in actions, for a button that
+  // each status draws anew: a button drawn while the request is under way
+  // is disabled too.
+  function runAction(button, path, body, success, action) {
+    var state = action ? actions[action] || (actions[action] = {}) : null;
+    var busy = function (on) {
+      button.disabled = on;
+      if (!state) return;
+      state.busy = on;
+      if (state.button) state.button.disabled = on;
+    };
+    busy(true);
     return api("POST", path, body).then(function (data) {
-      if (data.status) { status = data.status; renderStatus(); }
+      if (data.status) useStatus(data.status);
       toast(data.ok ? success : translate("failed", data.error));
       loadHistory(true);
     }).catch(function (err) {
       if (err.message !== "unauthorized") toast(translate("failed", err.message));
-    }).then(function () { button.disabled = false; });
+    }).then(function () { busy(false); });
   }
 
   // The account name is the first line of the CPA credential note. Renaming
@@ -1844,7 +2211,7 @@
     return api("PATCH", "/v0/management/auth-files/fields", { name: account.name, note: note }).then(function () {
       (status.accounts || []).forEach(function (a) { if (a.name === account.name) a.note = note; });
       return api("POST", API + "/refresh", { auth_index: account.auth_index }).then(function (data) {
-        if (data.status) { status = data.status; renderStatus(); }
+        if (data.status) useStatus(data.status);
       }, function () { /* the name shows after the next poll */ }).then(function () { loadHistory(true); });
     });
   }
@@ -1891,7 +2258,7 @@
       if (answer === "") delete weights[account.name]; else weights[account.name] = value;
       return patchConfig({ account_weights: Object.keys(weights).length ? weights : null }).then(function (token) {
         showApplied(say, token);
-        return loadConfig();
+        return rereadConfig();
       });
     }).then(function () {
       input = binding.input;
@@ -1936,6 +2303,10 @@
   // other quotas follow in API order. The status API orders the quota groups
   // of an account the same way.
   var LANE = 22, LANE_GAP = 6, AXIS_H = 22, EVENT_H = 24;
+  // Overview row names start after the triangle of a pooled row, and the
+  // accounts of an expanded total one step further in. The triangle's click
+  // area spans its row's height and this width from the left edge.
+  var NAME_X = 18, NAME_INDENT = 16, TOGGLE_W = 22;
   // A rise of this many points between two samples is a reset.
   var RESET_JUMP = 5;
   // Quotas report whole percents; steps this small are a steady decline.
@@ -1951,11 +2322,17 @@
   // the spacing of the values beside the detail chart.
   var CHAR_W = 6.6, LABEL_H = 16;
 
-  var chartView = null;
+  // The geometry of the overview drawn last, shared by the detail chart and
+  // hovering.
+  var chartGeom = null;
   var hoverSource = "";
   var hoverListeners = [];
-  // Samples of the row in the detail chart; hovering either chart snaps to them.
-  var snapPoints = [];
+  // The row in the detail chart and its readings (readingsOf); hovering
+  // either chart snaps to them (snapTime).
+  var snapPoints = [], snapRow = null;
+  // Within an estimated stretch the pointer snaps to a reading this many
+  // pixels away at most.
+  var SNAP_PX = 4;
 
   function cssVar(name) {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -1963,7 +2340,8 @@
 
   var LEVEL_VARS = { empty: "--quota-empty-color", low: "--viz-failure", medium: "--quota-medium-color", high: "--viz-success", full: "--quota-full-color" };
 
-  // A rect in the color of a level; an empty one is also striped.
+  // A rect in the color of a level; an empty one is also striped, with
+  // opaque stripes.
   function levelRect(root, attrs, level) {
     var fill = {};
     Object.keys(attrs).forEach(function (name) { fill[name] = attrs[name]; });
@@ -1978,6 +2356,75 @@
 
   function pct(v) { return v == null ? "—" : Math.round(v) + "%"; }
 
+  // name cut with an ellipsis to fit room, as width measures text. A name
+  // that starts with the service (prefix, "Antigravity · ") takes its short
+  // form (short, "AG · ") instead, and then loses characters at the end of
+  // the group label: the service always stays in front, so "Claude / GPT"
+  // of an Antigravity account never reads as a Claude account.
+  //
+  // Group labels have no length limit (Antigravity keeps an unknown one as
+  // it is), so the cut is found by binary search: a label of n characters
+  // takes about log2(n) measurements, not n. The search takes a longer
+  // prefix to be at least as wide as a shorter one, as it is in real fonts.
+  // Cuts fall between graphemes, so a letter with its accent or an emoji of
+  // several code points stays whole.
+  function fitName(name, prefix, room, short, width) {
+    if (width(name) <= room) return name;
+    var keep = 1;
+    if (prefix && short && name.indexOf(prefix) === 0) {
+      name = short + name.slice(prefix.length);
+      if (width(name) <= room) return name;
+      keep = graphemes(short).length + 1;
+    }
+    var chars = graphemes(name);
+    var cut = function (n) { return chars.slice(0, n).join("") + "…"; };
+    // The longest n in [keep, length - 1] whose cut fits; keep characters
+    // stay even when they do not.
+    var lo = keep, hi = Math.max(keep, chars.length - 1);
+    while (lo < hi) {
+      var mid = Math.ceil((lo + hi) / 2);
+      if (width(cut(mid)) <= room) lo = mid;
+      else hi = mid - 1;
+    }
+    // The candidate is measured once more to confirm that it fits, and
+    // shortened if it does not.
+    while (lo > keep && width(cut(lo)) > room) lo--;
+    return cut(lo);
+  }
+
+  // The graphemes of text, as the reader sees its characters: by
+  // Intl.Segmenter, or by code points where the browser has none.
+  var graphemeSegmenter;
+  function graphemes(text) {
+    if (graphemeSegmenter === undefined) {
+      try {
+        graphemeSegmenter = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+      } catch (err) { graphemeSegmenter = null; }
+    }
+    if (!graphemeSegmenter) return Array.from(text);
+    return Array.from(graphemeSegmenter.segment(text), function (part) { return part.segment; });
+  }
+
+  // A function (text, size, weight) giving the width of text in the body
+  // font, in the chart's units: measured on a canvas, or estimated per
+  // character where there is none. The font family is read once, when the
+  // function is made for a redraw; the canvas font is set only when the
+  // size or weight changes.
+  var measureContext = null;
+  function textMeasure() {
+    if (measureContext === null) {
+      try { measureContext = document.createElement("canvas").getContext("2d") || false; } catch (err) { measureContext = false; }
+    }
+    var context = measureContext;
+    if (!context) return function (text, size) { return Array.from(text).length * size * 0.54; };
+    var family = getComputedStyle(document.body).fontFamily, font = "";
+    return function (text, size, weight) {
+      var want = weight + " " + size + "px " + family;
+      if (want !== font) context.font = font = want;
+      return context.measureText(text).width;
+    };
+  }
+
   function fmtDiff(d) { return d == null ? "—" : (d > 0 ? "+" : d < 0 ? "−" : "") + Math.abs(d) + "%"; }
 
   function unixDate(t) { return new Date(t * 1000); }
@@ -1987,38 +2434,81 @@
   function windowKind(series) { return series.kind || ""; }
 
   // The chart offers the window kinds the accounts report, and those whose
-  // loaded history still has a sample in the range of an inactive window;
-  // both while none are known.
+  // loaded history still has a sample in the range of an inactive window,
+  // leaving out hidden quota groups; both while none are known, and none
+  // while all that are known belong to hidden groups.
   function windowKinds() {
-    var seen = {};
+    var seen = {}, known = false, hidden = hiddenGroups();
     (status.accounts || []).forEach(function (a) {
       (a.groups || []).forEach(function (g) {
-        (g.windows || []).forEach(function (w) { if (w.kind) seen[w.kind] = true; });
+        (g.windows || []).forEach(function (w) {
+          if (!w.kind) return;
+          known = true;
+          if (!groupHidden(hidden, a.provider, g.source_label)) seen[w.kind] = true;
+        });
       });
     });
     ["5h", "7d"].forEach(function (kind) {
       var cached = historyCache[historyKey(kind, kind === chartWindow ? range : rangeFor(kind))];
-      if (!seen[kind] && cached && recentSamples(cached.data, kind)) seen[kind] = true;
+      if (seen[kind] || !cached) return;
+      if (recentSamples(cached.data, kind, hidden)) seen[kind] = true;
+      else if (recentSamples(cached.data, kind, {})) known = true;
     });
     var kinds = ["5h", "7d"].filter(function (k) { return seen[k]; });
-    return kinds.length ? kinds : ["5h", "7d"];
+    return kinds.length || known ? kinds : ["5h", "7d"];
   }
 
-  function recentSamples(data, kind) {
+  // The keys of the quota groups of the status, true for one with windows.
+  function groupStates() {
+    var states = {};
+    (status.accounts || []).forEach(function (a) {
+      (a.groups || []).forEach(function (g) { if (g.key) states[g.key] = !!(g.windows || []).length; });
+    });
+    return states;
+  }
+
+  // Notes the quota groups of the status (groupStates) and returns true
+  // when they changed since the last status: a group came or left, as with
+  // an account whose monitoring was turned on or off, or one added or
+  // deleted, or a group lost its windows or got them back. The cached
+  // histories hold the series of the groups before, such as those of a
+  // deleted account, which the history no longer gives, and are dropped. So
+  // are the requests under way, sent before: a new generation (historyGen)
+  // keeps their responses out of the cache, and no later request joins
+  // them. A window that a group no longer reports is no change: its history
+  // shows it as inactive.
+  var lastGroups = null;
+  function noteGroups() {
+    var states = groupStates(), before = lastGroups;
+    lastGroups = states;
+    if (before === null) return false;
+    var keys = Object.keys(states), changed = keys.length !== Object.keys(before).length ||
+      keys.some(function (key) { return before[key] !== states[key]; });
+    if (!changed) return false;
+    historyCache = {};
+    historyPending = {};
+    historyGen++;
+    return true;
+  }
+
+  // Whether data has a sample in its range of a window of kind, leaving out
+  // the quota groups of hidden.
+  function recentSamples(data, kind, hidden) {
     var from = new Date(data.from).getTime() / 1000;
     return (data.series || []).some(function (s) {
-      return windowKind(s) === kind && s.points && s.points.length && s.points[s.points.length - 1][0] >= from;
+      return windowKind(s) === kind && !groupHidden(hidden, s.provider, s.source_label) && s.points && s.points.length && s.points[s.points.length - 1][0] >= from;
     });
   }
 
   // Shows the window buttons of the reported kinds. When the chosen kind is
-  // not among them, it switches to the first one and returns true.
+  // not among them, it switches to the first one and returns true; without
+  // any, it keeps the chosen kind, whose chart has no rows.
   function renderWindowButtons() {
     var kinds = windowKinds();
     Array.prototype.forEach.call($("window-buttons").querySelectorAll("button"), function (b) {
       b.hidden = kinds.indexOf(b.getAttribute("data-value")) < 0;
     });
-    if (kinds.indexOf(chartWindow) >= 0) return false;
+    if (!kinds.length || kinds.indexOf(chartWindow) >= 0) return false;
     chartWindow = kinds[0];
     range = rangeFor(chartWindow);
     pressSegment("window-buttons", chartWindow);
@@ -2067,89 +2557,240 @@
     return isFinite(weight) && weight > 0 ? weight : 1;
   }
 
-  // Pooled remaining of several accounts: the mean percentage weighted by
-  // the accounts' weights, which is the share of the total quota left when
-  // the weights match the sizes of the plans. Each point also carries the
-  // lowest and highest account for the range band, and 1 when an account's
-  // share is estimated (gapValue). key is "points" or "floor".
+  // An account's line: its samples, and estimated points where it has no
+  // recent reading, so its row shows an estimate there rather than a gap.
+  // Every view of the account takes its values from this line: its band
+  // and detail curve from the points, its tooltips and the totals it is
+  // part of from lineAt, and the right end of the detail chart from the
+  // last point (lineEnd).
   //
-  // An account without a recent sample keeps its share as estimated, or the
-  // total would jump to the mean of the others, such as to 100% for a pair
-  // whose other account is full. Only accounts with no sample yet are left
-  // out. The total has points only at the samples of its accounts, so it
-  // covers only the times some account has data for; a reset within an
-  // account's gap shows at the next sample of another account.
-  function pooled(rows, limit, key) {
-    var times = [];
-    rows.forEach(function (r) { r[key].forEach(function (p) { times.push(p[0]); }); });
-    times.sort(function (a, b) { return a - b; });
+  // Within one cycle the remaining only falls, and the use in a gap is
+  // taken as even. After each sample, up to the next one or, after the
+  // last, up to end:
+  //
+  // - Without a reset in between (resetTimes), where the time is longer
+  //   than limit, the line runs straight from the sample to the next one,
+  //   never above the first: a response header reads a point above the
+  //   usage API, which is not a rise, so the estimated points hold the
+  //   first value and the line runs up to the reading only from the last
+  //   of them (lineAt). A rise of RESET_JUMP or more, a reset
+  //   at an unknown time, holds the first value up to the next sample.
+  //   After the last sample the line holds its value.
+  // - With resets in between, however short the time, the line holds the
+  //   value up to the first reset, is 100% from there to the last one, and
+  //   runs straight from 100% to the next sample, or stays at 100% after
+  //   the last sample. A next sample read at a reset starts the cycle
+  //   itself, so the line holds the value up to it.
+  //
+  // The estimated points lie at the resets, and where the time is longer
+  // than limit at the multiples of step from the later of the sample and
+  // from, the left end of the history, but none within half a step of
+  // either end; after the last sample the last one is at end. Every bend
+  // of the line is a point and the line is straight between them, so the
+  // value read off between two points (lineAt) lies on the line drawn
+  // through them. Without end, as for an inactive window, the line ends at
+  // the last sample. Nothing goes before the first sample.
+  //
+  // An estimated point is [t, value, 0, value, value, 2]: index 5 is 2 for
+  // a point without a reading at its time. A point that starts a cycle has
+  // its time at index 6 too (isReset): an estimated point at a reset, a
+  // sample read at a reset, or a sample that rises by RESET_JUMP or more
+  // without a known reset before it, as [t, value, source, value, value, 0,
+  // t].
+  function estimateLine(samples, resets, limit, step, from, end) {
+    var last = samples[samples.length - 1];
+    var known = last ? resetTimes(resets, end != null ? end : last[0]) : [];
+    function between(a, b, upTo) { return known.filter(function (r) { return r > a && (upTo ? r <= b : r < b); }); }
     var out = [];
-    times.forEach(function (t, i) {
-      if (i && t === times[i - 1]) return;
-      var sum = 0, total = 0, lo = 101, hi = -1, estimated = 0, fresh = false;
-      rows.forEach(function (r) {
-        var v = gapValue(r[key], r.resets, t, limit);
-        if (!v) return;
-        if (v.estimated) estimated = 1;
-        else fresh = true;
-        sum += r.weight * v.value; total += r.weight; lo = Math.min(lo, v.value); hi = Math.max(hi, v.value);
+    samples.forEach(function (p, i) {
+      var prev = samples[i - 1], next = samples[i + 1], stop = next ? next[0] : end;
+      var before = prev ? between(prev[0], p[0], true) : [];
+      var starts = before.length ? before[before.length - 1] === p[0] : !!prev && p[1] - prev[1] >= RESET_JUMP;
+      out.push(starts ? [p[0], p[1], p[2] || 0, p[1], p[1], 0, p[0]] : p);
+      if (stop == null || stop <= p[0]) return;
+      var inside = between(p[0], stop, !next), times = inside.slice();
+      if (stop - p[0] > limit) {
+        for (var t = (Math.floor(Math.max(p[0], from) / step) + 1) * step; t < stop; t += step) {
+          if (t - p[0] >= step / 2 && stop - t >= step / 2) times.push(t);
+        }
+      } else if (!inside.length) return;
+      if (!next) times.push(end);
+      var first = inside[0], lastReset = inside[inside.length - 1];
+      var target = next && known.indexOf(next[0]) < 0 && next[1] - p[1] < RESET_JUMP ? Math.min(p[1], next[1]) : p[1];
+      times.sort(function (a, b) { return a - b; });
+      times.forEach(function (t, k) {
+        if (k && t === times[k - 1]) return;
+        var v;
+        if (first == null) v = p[1] + (target - p[1]) * (t - p[0]) / (stop - p[0]);
+        else if (t < first) v = p[1];
+        else if (!next || t <= lastReset) v = 100;
+        else v = 100 + (next[1] - 100) * (t - lastReset) / (next[0] - lastReset);
+        var q = [t, v, 0, v, v, 2];
+        if (inside.indexOf(t) >= 0) q.push(t);
+        out.push(q);
       });
-      // With every account estimated there is no data at all: a gap.
-      if (fresh) out.push([t, sum / total, 0, lo, hi, estimated]);
     });
     return out;
   }
 
-  // The reset an account's window was due at as of time t, from the resets
-  // of its history ([sample time, reset]); 0 when unknown.
-  function resetAsOf(resets, t) {
-    var at = 0;
-    (resets || []).forEach(function (r) { if (r[0] <= t) at = r[1]; });
-    return at;
+  // The times an account's window reset, from the history's resets: [t, x]
+  // in time order, from the sample at t on the window was due to reset at
+  // x, 0 when unknown. A reset counts when it came while it was still the
+  // plan, before the next entry or, for the last one, up to end. A plan
+  // changed before its time, such as a reset moved later, has none; this
+  // holds also where the samples of a long range are bucketed and the
+  // change has no sample of its own.
+  function resetTimes(resets, end) {
+    var out = [];
+    (resets || []).forEach(function (r, i) {
+      var until = i + 1 < resets.length ? resets[i + 1][0] : end;
+      if (r[1] > r[0] && r[1] <= until && out.indexOf(r[1]) < 0) out.push(r[1]);
+    });
+    return out.sort(function (a, b) { return a - b; });
   }
 
-  // The value of one account at time t for a pooled total: its last sample
-  // when recent, otherwise an estimate { value, estimated: true }; null
-  // before its first sample.
+  // Whether p starts a cycle (estimateLine, pooled). Copies of a point at
+  // other times, which hold its value to the end of a line, do not.
+  function isReset(p) {
+    return p[6] != null && p[6] === p[0];
+  }
+
+  // The value of a line (estimateLine, or a floor of one) at time t, as a
+  // point. Between two points the line is straight, also between two
+  // samples closer than limit, so a total of such lines is straight
+  // between its points too (pooled) and is drawn without steps. Before a
+  // point that starts a cycle (isReset) the line holds the value up to
+  // that point's time instead, and steps there.
+  // Where the line is measured, between two samples, up to a reset point
+  // and after the last sample for up to limit, the value is measured: the
+  // sample itself at its time and where it is held, else [t, value,
+  // source, value, value, 0]. Elsewhere it is an estimate, [t, value, 0,
+  // value, value, 2].
+  // Null before the first point, and after a last sample older than limit.
+  // With before, the value just before t: the line steps at a reset, and
+  // before reads it from the points before t alone.
+  function lineAt(points, t, limit, before) {
+    var lo = 0, hi = points.length;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (before ? points[mid][0] < t : points[mid][0] <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    var a = points[lo - 1], b = points[lo];
+    if (!a) return null;
+    if (a[5] !== 2) {
+      if (t === a[0] || (b && isReset(b))) return a;
+      if (!b) return t - a[0] <= limit ? a : null;
+    }
+    var v = !b || isReset(b) ? a[1] : a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]);
+    return a[5] !== 2 && b[5] !== 2 ? [t, v, a[2] || 0, v, v, 0] : [t, v, 0, v, v, 2];
+  }
+
+  // Pooled remaining of several accounts: the mean percentage weighted by
+  // the accounts' weights, which is the share of the total quota left when
+  // the weights match the sizes of the plans. Each account counts with the
+  // value of its line (lineAt), estimated where it has no recent sample, or
+  // the total would jump to the mean of the others, such as to 100% for a
+  // pair whose other account is full. Only accounts with no sample yet are
+  // left out. key is "points" or "floor".
   //
-  // Within one cycle the remaining only falls, so across a gap between two
-  // samples it lies between them: the estimate runs straight from one to
-  // the other, never above the first. A response header reads a point above
-  // the usage API, which is not a rise. A gap that spans the window's reset
-  // keeps the last value until the reset, then runs from 100% to the next
-  // sample. After the last sample the last value holds until the reset,
-  // then 100%.
-  function gapValue(points, resets, t, limit) {
-    var p = valueAt(points, t);
-    if (!p) return null;
-    if (t - p[0] <= limit) return { value: p[1], estimated: false };
-    var next = null;
-    for (var i = 0; i < points.length; i++) {
-      if (points[i][0] > t) { next = points[i]; break; }
-    }
-    var reset = resetAsOf(resets, p[0]);
-    var resetIn = reset > p[0] && (!next || reset <= next[0]);
-    var value;
-    if (next && !resetIn && next[1] - p[1] < RESET_JUMP) {
-      value = Math.min(p[1], p[1] + (next[1] - p[1]) * (t - p[0]) / (next[0] - p[0]));
-    } else if (resetIn && t >= reset) {
-      value = next ? 100 + (next[1] - 100) * (t - reset) / Math.max(1, next[0] - reset) : 100;
-    } else {
-      value = p[1];
-    }
-    return { value: value, estimated: true };
+  // The total has a point at every point of its accounts' lines, their
+  // samples, estimated points and resets. Between two of its points each
+  // account is thus straight (lineAt), or held up to a reset, and so is
+  // the total; it can only step at a point (lineParts). A point carries the lowest and highest
+  // account for the range band, at index 5 0, 1 when some account is
+  // estimated and 2 when every one is (pooledAt), and at index 6 its time
+  // where an account starts a cycle (isReset), so the total's line breaks
+  // there as the account's does.
+  function pooled(rows, limit, key) {
+    var times = [], reset = {};
+    rows.forEach(function (r) {
+      r[key].forEach(function (p) {
+        times.push(p[0]);
+        if (isReset(p)) reset[p[0]] = true;
+      });
+    });
+    times.sort(function (a, b) { return a - b; });
+    var out = [];
+    times.forEach(function (t, i) {
+      if (i && t === times[i - 1]) return;
+      var p = pooledAt(rows, t, limit, key);
+      if (!p) return;
+      if (reset[t]) p.push(t);
+      out.push(p);
+    });
+    return out;
   }
 
+  // The point of a pooled total at time t, as pooled() describes it; null
+  // before every account's first sample. Index 5 is 0 when every account
+  // is measured at t, 1 when only some are, and 2 when none is. With
+  // before, the value just before t (lineAt).
+  function pooledAt(rows, t, limit, key, before) {
+    var sum = 0, total = 0, lo = 101, hi = -1, estimated = 0, measured = 0;
+    rows.forEach(function (r) {
+      var p = lineAt(r[key], t, limit, before);
+      if (!p) return;
+      if (p[5] === 2) estimated++;
+      else measured++;
+      sum += r.weight * p[1]; total += r.weight; lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]);
+    });
+    return total ? [t, sum / total, 0, lo, hi, !estimated ? 0 : measured ? 1 : 2] : null;
+  }
+
+  // The lowest readings so far of a total, for its rate of use: at the
+  // samples of its accounts, the mean of each account's latest sample
+  // (sampleFloor) by weight. Like an account's sampleFloor it comes from
+  // the samples alone, without estimates.
+  function pooledSamples(rows) {
+    var times = [];
+    rows.forEach(function (r) { r.sampleFloor.forEach(function (p) { times.push(p[0]); }); });
+    times.sort(function (a, b) { return a - b; });
+    var out = [];
+    times.forEach(function (t, i) {
+      if (i && t === times[i - 1]) return;
+      var sum = 0, total = 0;
+      rows.forEach(function (r) {
+        var p = valueAt(r.sampleFloor, t);
+        if (p) { sum += r.weight * p[1]; total += r.weight; }
+      });
+      out.push([t, sum / total, 0]);
+    });
+    return out;
+  }
+
+  // The value of row at time t, as a point whose time is where the hover
+  // dot goes: an account's lineAt, a total's pooledAt. Tooltips, the
+  // detail line, the band and the pointer all read a row through it, and
+  // the values of the accounts at t are what the total is made of. key is
+  // "points" (the default) or "floor"; with before, the value just before
+  // t. Null where the row has no data at t.
+  function rowAt(row, t, limit, key, before) {
+    key = key || "points";
+    if (row.children) return pooledAt(row.children, t, limit, key, before);
+    if (row.inactive && t > row.lastAt) return null;
+    return lineAt(row[key], t, limit, before);
+  }
+
+  // The points of row with a reading at their time, where the pointer and
+  // the arrow keys stop: a total's at the samples of its accounts.
+  function readingsOf(row) {
+    if (!row.children) return row.points.filter(function (p) { return p[5] !== 2; });
+    var at = {};
+    row.children.forEach(function (c) { c.points.forEach(function (p) { if (p[5] !== 2) at[p[0]] = true; }); });
+    return row.points.filter(function (p) { return at[p[0]]; });
+  }
 
   // The lowest remaining so far in each cycle. Response headers report a
   // point more than active queries (51 against 50), which near a threshold
   // flips the band's color for a moment; a rise by a reset starts a new
   // cycle. Unlike declining(), which averages 50 and 51 to 50.5, this keeps
-  // the lower reading.
+  // the lower reading. A point that starts a cycle (isReset) starts one
+  // here too, such as at a reset from 96%.
   function cycleFloor(points) {
     var low = null;
     return points.map(function (p) {
-      low = low == null || p[1] - low >= RESET_JUMP ? p[1] : Math.min(low, p[1]);
+      low = low == null || p[1] - low >= RESET_JUMP || isReset(p) ? p[1] : Math.min(low, p[1]);
       var q = p.slice();
       q[1] = low;
       return q;
@@ -2157,8 +2798,10 @@
   }
 
   // One row per quota group label. A label with several accounts becomes a
-  // pooled row that expands into one row per account. floor holds the
-  // samples as cycleFloor() leaves them, for the band and the rate of use.
+  // pooled row that expands into one row per account. points are the
+  // account's line up to now (estimateLine), samples the samples alone.
+  // floor and sampleFloor hold them as cycleFloor() leaves them, for the
+  // band and the rate of use.
   //
   // A window shows while the status still reports it, or while it has a
   // sample in the chosen range. A window that only has samples is inactive,
@@ -2169,8 +2812,11 @@
   // Rows follow the order of the cards: a label takes the place of its
   // first account, and labels of the same account keep the group_order of
   // the status API, so Gemini stays before Claude / GPT within Antigravity.
+  //
+  // Quota groups of hiddenGroups get no rows, so they count in no total
+  // and not in "lowest first".
   function chartRows() {
-    var info = {}, accountOf = {}, emailOf = {}, current = [];
+    var info = {}, accountOf = {}, emailOf = {}, current = [], shared = sharedGroups(status.accounts), hidden = hiddenGroups();
     status.accounts.forEach(function (a, index) {
       accountOf["auth|" + a.auth_index] = index;
       emailOf[a.auth_index] = a.email || a.name;
@@ -2185,8 +2831,8 @@
         });
       });
     });
-    var limit = gapLimit();
-    var from = new Date(history.from).getTime() / 1000;
+    var limit = gapLimit(), step = sampleStep();
+    var from = new Date(history.from).getTime() / 1000, to = new Date(history.to).getTime() / 1000;
     var byLabel = {}, order = [], seen = {};
     // A window the status reports without samples in the history, such as
     // one not queried within the range, still gets its row, with the current
@@ -2200,7 +2846,7 @@
       return s;
     }));
     series.forEach(function (s, seq) {
-      if (windowKind(s) !== historyWindow) return;
+      if (windowKind(s) !== historyWindow || groupHidden(hidden, s.provider, s.source_label)) return;
       var meta = info[s.group + "|" + s.window];
       var lastPoint = s.points[s.points.length - 1];
       // Only the sample before the range can lie before it, so the last
@@ -2214,14 +2860,16 @@
       var account = accountOf["group|" + s.group];
       if (account === undefined) account = accountOf["auth|" + s.auth_index];
       if (!byLabel[id]) { byLabel[id] = []; order.push(id); }
-      byLabel[id].push({ id: s.group + "|" + s.window, name: s.label + extra, source: source,
+      var title = groupName(shared[s.group], s.label), total = groupName(shared[s.group], s.source_label || s.label);
+      var resets = Array.isArray(s.resets) ? s.resets : [];
+      // An inactive window has no data after its last sample.
+      var points = estimateLine(s.points, resets, limit, step, from - step, meta ? to : null);
+      byLabel[id].push({ id: s.group + "|" + s.window, name: title.name + extra, prefix: title.prefix, short: title.short, source: source,
+        total: { name: total.name + extra, prefix: total.prefix, short: total.short },
         sub: meta ? meta.email : emailOf[s.auth_index] || s.auth_index || "", group: s.group, inactive: !meta, lastAt: lastPoint ? lastPoint[0] : null,
-        points: s.points, floor: cycleFloor(s.points), resets: Array.isArray(s.resets) ? s.resets : [],
-        reset: meta ? meta.reset : null, weight: meta ? meta.weight : 1, last: lastPoint ? lastPoint[1] : meta.remaining,
-        account: account === undefined ? status.accounts.length + seq : account, seq: seq,
-        // No current account: the name, often the internal group key, is
-        // sensitive as a whole.
-        orphan: account === undefined });
+        points: points, floor: cycleFloor(points), samples: s.points, sampleFloor: cycleFloor(s.points), resets: resets,
+        reset: meta ? meta.reset : null, weight: meta ? meta.weight : 1, last: lastPoint ? lastPoint[1] : meta ? meta.remaining : null,
+        account: account === undefined ? status.accounts.length + seq : account, seq: seq });
     });
     var lowFirst = chartSort === "low";
     var groupOrder = status.group_order || [];
@@ -2234,9 +2882,10 @@
       var rank = groupOrder.indexOf(kids[0].source);
       if (rank < 0) rank = groupOrder.length + index;
       var first = (live.length ? live : gone).reduce(function (min, k) { return Math.min(min, k.account); }, Infinity);
-      var main = live.length === 1 ? live[0] : live.length ? pooledRow(id, live, limit) : null;
+      var main = live.length > 1 ? pooledRow(id, live, limit) : live[0] || null;
       return { main: main, gone: gone, account: first, rank: rank };
     });
+    // "lowest first" puts the labels whose windows are all inactive last.
     units.sort(function (a, b) {
       if (lowFirst && (a.main || b.main)) {
         if (!a.main || !b.main) return a.main ? -1 : 1;
@@ -2259,7 +2908,11 @@
     var now = Date.now() / 1000;
     var resets = kids.map(function (k) { return k.reset; }).filter(function (t) { return t > now; });
     var weights = kids.reduce(function (sum, k) { return sum + k.weight; }, 0);
-    return { id: "group:" + id, name: kids[0].source, children: kids, points: pooled(kids, limit, "points"), floor: pooled(kids, limit, "floor"),
+    // The title of the total, as groupName gives it for the label the
+    // accounts share; an account that names its service decides.
+    var title = (kids.filter(function (k) { return k.total.prefix; })[0] || kids[0]).total;
+    return { id: "group:" + id, name: title.name, prefix: title.prefix, short: title.short, children: kids,
+      points: pooled(kids, limit, "points"), floor: pooled(kids, limit, "floor"), sampleFloor: pooledSamples(kids),
       last: kids.reduce(function (sum, k) { return sum + k.weight * k.last; }, 0) / weights,
       reset: resets.length ? Math.min.apply(null, resets) : null, groups: kids.map(function (k) { return k.group; }) };
   }
@@ -2288,18 +2941,48 @@
   function geometry(width, end) {
     var now = new Date(history.to).getTime() / 1000;
     var to = end || now, from = to - (now - new Date(history.from).getTime() / 1000);
-    var labelW = width < 640 ? 120 : 190, rightW = width < 640 ? 112 : 136;
+    var labelW = width < 640 ? 132 : 190, rightW = width < 640 ? 112 : 136;
     var plotW = width - labelW - rightW;
     return { from: from, to: to, now: now, width: width, labelW: labelW, rightW: rightW, plotW: plotW,
       x: function (t) { return labelW + (t - from) / (to - from) * plotW; },
       t: function (px) { return from + (px - labelW) / plotW * (to - from); } };
   }
 
+  // Tick steps of the time axis, in seconds. A step divides a day or is a
+  // whole number of days, so ticks fall on the same clock times every day.
+  var TICK_STEPS = [600, 1800, 3600, 2 * 3600, 3 * 3600, 4 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 5 * 86400, 7 * 86400, 14 * 86400];
+  // Room for a tick label ("15:00" or "11/14", five characters), with
+  // space between labels.
+  var TICK_LABEL_W = 5 * CHAR_W + 10;
+
+  // The ticks of the time axis: the step the range calls for, or a longer
+  // one where the labels would overlap in a narrow chart.
   function chartTicks(g) {
     var span = g.to - g.from;
     var step = span <= 3600 ? 600 : span <= 3 * 3600 ? 1800 : span <= 6 * 3600 ? 3600 : span <= 12 * 3600 ? 2 * 3600 : span <= 2 * 86400 ? 4 * 3600 : span <= 8 * 86400 ? 86400 : span <= 15 * 86400 ? 2 * 86400 : 5 * 86400;
-    var offset = offsetSeconds(), list = [];
-    for (var t = Math.ceil((g.from + offset) / step) * step - offset; t <= g.to; t += step) list.push(t);
+    for (var i = 0; i < TICK_STEPS.length && (TICK_STEPS[i] < step || g.plotW * TICK_STEPS[i] / span < TICK_LABEL_W); i++) {}
+    if (i < TICK_STEPS.length) step = TICK_STEPS[i];
+    // The ticks fall on the local clock (wall seconds): every day's
+    // midnight, or the same clock times, also across a daylight saving
+    // change, which makes a day 23 or 25 hours long. A time the change
+    // skips has no tick; one it repeats has a tick each time it comes,
+    // as the hour after a change back, whose clock times start over
+    // (New York on 2026-11-01: 01:50 EDT, then 01:00 EST). Each offset
+    // the range has (sampled at its ends and in between, so that two
+    // changes within a long range count too) gives the clock times that
+    // fall under it.
+    var offsets = {}, sample = Math.max(3600, span / 48);
+    for (var at = g.from; at < g.to; at += sample) offsets[offsetSeconds(unixDate(at))] = true;
+    offsets[offsetSeconds(unixDate(g.to))] = true;
+    var list = [];
+    Object.keys(offsets).forEach(function (key) {
+      var offset = Number(key);
+      for (var wall = Math.ceil((g.from + offset) / step) * step; wall - offset <= g.to; wall += step) {
+        var t = wall - offset;
+        if (t >= g.from && offsetSeconds(unixDate(t)) === offset) list.push(t);
+      }
+    });
+    list = list.sort(function (a, b) { return a - b; }).filter(function (t, i, all) { return i === 0 || t !== all[i - 1]; });
     return { list: list, label: function (t) { return span <= 2 * 86400 ? fmtClock(unixDate(t)) : fmtDay(unixDate(t)); } };
   }
 
@@ -2360,11 +3043,14 @@
 
   // A band of solid color per quota level. Samples merge while the level
   // stays the same, and edges snap to whole pixels so neighbours leave no seam.
-  // The band of an inactive window ends at its last sample, and the rest is
-  // hatched as missing data.
-  function drawBand(root, g, points, y0, limit, inactive) {
-    var cursor = g.from;
-    runs(points, limit, inactive ? points[points.length - 1][0] : g.now).forEach(function (run) {
+  // The band shows row's floor. Measured and estimated stretches (estimateLine,
+  // pooled) look the same and merge too: the band shows the level, while the
+  // tooltips mark an estimate and the detail chart draws it at 0.7 opacity. The
+  // band of an inactive window ends at its last sample, and the rest is hatched
+  // as missing data.
+  function drawBand(root, g, row, y0, limit) {
+    var cursor = g.from, points = row.floor, inactive = row.inactive;
+    runs(points, limit, inactive && points.length ? points[points.length - 1][0] : g.now).forEach(function (run) {
       if (run.start > cursor + limit) hatchRect(root, g, cursor, run.start, y0, LANE);
       cursor = run.end;
       var segments = [];
@@ -2413,10 +3099,16 @@
     ]));
   }
 
+  // The name of an account row in a tooltip at the value p of its line:
+  // indented under its total, with a suffix where the value is estimated.
+  function accountTipText(row, p) {
+    return "　" + row.sub + (p && p[5] ? translate("estimated_suffix") : "");
+  }
+
   // Overview: one band per row on a shared time axis, the ignition lane
   // below, and a crosshair shared with the detail chart.
   function renderOverview(rows, box, end) {
-    var g = chartView = geometry(Math.max(480, box.clientWidth || 800), end);
+    var g = chartGeom = geometry(Math.max(480, box.clientWidth || 800), end);
     var limit = gapLimit();
     var flat = [];
     rows.forEach(function (r) {
@@ -2431,23 +3123,28 @@
       root.appendChild(svgText({ x: g.x(t), y: 13, "text-anchor": "middle", "font-size": 11, fill: cssVar("--text-tertiary") }, ticks.label(t)));
       root.appendChild(svg("line", { x1: g.x(t), x2: g.x(t), y1: AXIS_H - 4, y2: height - 4, stroke: cssVar("--border-color"), "stroke-dasharray": "2 4" }));
     });
-    var rowY = {};
+    var rowY = {}, textWidth = textMeasure();
     flat.forEach(function (f, i) {
       var r = f.row, y0 = AXIS_H + i * (LANE + LANE_GAP);
       rowY[r.id] = y0;
       var selected = chartSelected === r.id;
       if (selected) root.appendChild(svg("rect", { x: 0, y: y0 - 3, width: g.width, height: LANE + 6, rx: 6, fill: cssVar("--chart-select") }));
-      var lx = 4 + f.depth * 18;
-      if (r.children) root.appendChild(svgText({ x: lx, y: y0 + 15, "font-size": 10, fill: cssVar("--text-tertiary") }, chartExpanded[r.id] ? "▾" : "▸"));
-      var nameX = lx + (r.children ? 14 : 0);
-      var name = f.depth ? r.sub : r.name;
-      var maxChars = Math.floor((g.labelW - nameX - (r.children ? 30 : 8)) / 7);
-      if (name.length > maxChars) name = name.slice(0, Math.max(1, maxChars - 1)) + "…";
+      // The triangle of a pooled row sits at the left edge; the names of all
+      // rows line up after it, and the accounts of an expanded total one
+      // step further in.
+      if (r.children) root.appendChild(svgText({ x: 4, y: y0 + 15, "font-size": 10, fill: cssVar("--text-tertiary") }, chartExpanded[r.id] ? "▾" : "▸"));
+      var nameX = NAME_X + f.depth * NAME_INDENT;
+      // Row names are semibold (.row-name in page.css); a pooled row keeps
+      // room for its account count after the name.
+      var size = f.depth ? 12 : 13, measure = function (text) { return textWidth(text, size, 600); };
+      var count = r.children ? "×" + r.children.length : "", countW = count ? textWidth(count, 11, 400) + 6 : 0;
+      var room = g.labelW - nameX - 6 - countW;
+      var name = f.depth ? fitName(r.sub, "", room, "", measure) : fitName(r.name, r.prefix, room, r.short, measure);
       root.appendChild(svgSensitive(svgText({ x: nameX, y: y0 + 15, "font-size": f.depth ? 12 : 13, "font-weight": f.depth ? 400 : 600,
-        fill: cssVar(f.depth ? "--text-secondary" : "--text-primary"), "class": "row-name" }, name), f.depth || r.orphan || hasSecret(f.depth ? r.sub : r.name)));
-      if (r.children) root.appendChild(svgText({ x: nameX + name.length * 8 + 8, y: y0 + 15, "font-size": 11, fill: cssVar("--text-tertiary") }, "×" + r.children.length));
+        fill: cssVar(f.depth ? "--text-secondary" : "--text-primary"), "class": "row-name" }, name), f.depth || hasSecret(f.depth ? r.sub : r.name)));
+      if (count) root.appendChild(svgText({ x: nameX + measure(name) + 6, y: y0 + 15, "font-size": 11, fill: cssVar("--text-tertiary") }, count));
       root.appendChild(svg("rect", { x: g.labelW, y: y0, width: g.plotW, height: LANE, rx: 4, fill: cssVar("--chart-lane") }));
-      drawBand(root, g, r.floor, y0, limit, r.inactive);
+      drawBand(root, g, r, y0, limit);
       var rx = g.width - g.rightW + 14;
       if (r.inactive) {
         root.appendChild(svgText({ x: rx, y: y0 + 15, "font-size": 12, fill: cssVar("--text-tertiary"), "class": "row-name" }, translate("inactive")));
@@ -2468,6 +3165,19 @@
       });
       hit.addEventListener("pointermove", function (e) { hoverAt(e, root, r.id, "overview"); });
       root.appendChild(hit);
+      // The triangle selects its row and expands or collapses it in one
+      // click. Its area lies over the row's, so a click reaches only one.
+      if (r.children) {
+        var toggle = svg("rect", { x: 0, y: y0 - 3, width: TOGGLE_W, height: LANE + 6, fill: "transparent", style: "cursor:pointer" });
+        toggle.addEventListener("click", function () {
+          chartExpanded[r.id] = !chartExpanded[r.id];
+          saveGroupExpanded(r.id);
+          chartSelected = r.id;
+          renderChart();
+        });
+        toggle.addEventListener("pointermove", function (e) { hoverAt(e, root, r.id, "overview"); });
+        root.appendChild(toggle);
+      }
     });
 
     // Ignitions at the same moment merge into one mark with a count.
@@ -2508,19 +3218,19 @@
       if (hoverSource !== "overview" || t > g.now) { tip.hidden = true; return; }
       clear(tip);
       tip.appendChild(el("div", { class: "time", text: fmtDateTime(unixDate(t)) }));
-      function sample(row) {
-        var p = valueAt(row.points, t);
-        return p && t - p[0] <= limit && !(row.inactive && t > row.lastAt) ? p : null;
+      // An estimated value (see estimateLine and pooled) is marked as such.
+      function account(row, strong) {
+        var p = rowAt(row, t, limit);
+        tipRow(tip, accountTipText(row, p), p ? p[1] : null, strong);
       }
-      function at(row) { var p = sample(row); return p ? p[1] : null; }
       flat.forEach(function (f) {
         var r = f.row;
-        if (f.depth) { tipRow(tip, "　" + r.sub, at(r), r.id === rowId); return; }
-        var p = sample(r);
-        var suffix = r.children ? translate("total_suffix") + (p && p[5] ? translate("estimated_suffix") : "") : r.inactive ? translate("inactive_suffix") : "";
+        if (f.depth) { account(r, r.id === rowId); return; }
+        var p = rowAt(r, t, limit);
+        var suffix = (r.children ? translate("total_suffix") : r.inactive ? translate("inactive_suffix") : "") + (p && p[5] ? translate("estimated_suffix") : "");
         tipRow(tip, r.name + suffix, p ? p[1] : null, r.id === rowId);
         if (r.children && !chartExpanded[r.id]) {
-          r.children.slice(0, 5).forEach(function (c) { tipRow(tip, "　" + c.sub, at(c), false); });
+          r.children.slice(0, 5).forEach(function (c) { account(c, false); });
           if (r.children.length > 5) tip.appendChild(el("div", { class: "row muted", text: translate("more_accounts", r.children.length - 5) }));
         }
       });
@@ -2532,6 +3242,11 @@
       var scale = box.clientWidth / g.width;
       placeTip(tip, box, g, t, ((rowY[rowId] != null ? rowY[rowId] : ey) + 28) * scale);
     });
+  }
+
+  // Straight from point to point, as an estimate is between its points.
+  function straightPath(xy) {
+    return xy.map(function (p, i) { return (i ? "L" : "M") + p[0] + " " + p[1]; }).join("");
   }
 
   // Monotone cubic (Fritsch-Carlson): smooth, but never overshoots the
@@ -2594,8 +3309,8 @@
     });
   }
 
-  // Split a line into runs of measured and estimated stretches (index 5 of
-  // a pooled point, see pooled). A stretch is estimated where either end is,
+  // Split a line into runs of measured and estimated stretches (index 5,
+  // see estimateLine and pooled). A stretch is estimated where either end is,
   // and neighbouring runs share their end point, so the line stays joined.
   function estimatedRuns(pts) {
     var runs = [];
@@ -2607,106 +3322,230 @@
     return runs.length ? runs : [{ estimated: !!(pts[0] && pts[0][5]), pts: pts }];
   }
 
-  // Split samples where any of the keys rises by a reset. Resets one sample
-  // apart (two accounts, or a reset seen late) count as one.
-  function splitAtResets(pts, keys) {
+  // The points the detail chart draws a stretch of a row's line through
+  // (runs), in parts. Between two points the line is straight, an
+  // account's as a total's (lineAt, pooled), and it can only step at a
+  // point: up to a reset, or, in a total, where an account starts to
+  // report. before(t) gives the value just before t (rowAt with before).
+  // Where the line is estimated next to a point and steps there, a point
+  // at the same time with the value before it comes first, so the line
+  // drawn steps where lineAt does rather than sloping towards the next
+  // value. Between readings the steps are left out, as the smoothed curve
+  // leaves them out.
+  //
+  // A part ends at a point that starts a cycle (isReset), and where any of
+  // the keys rises by RESET_JUMP or more, such as a total where an account
+  // starts to report: the part ends there with the value before it, and
+  // the next part starts at the point. Every such time is in resets.
+  function lineParts(pts, before, keys) {
     var parts = [[pts[0]]], resets = [];
     for (var i = 1; i < pts.length; i++) {
-      var up = keys.some(function (k) { return pts[i][k] - pts[i - 1][k] >= RESET_JUMP; });
-      if (up && parts.length > 1 && parts[parts.length - 1].length === 1) {
-        parts[parts.length - 1] = [];
-        resets[resets.length - 1] = pts[i][0];
-      } else if (up) {
-        parts.push([]);
-        resets.push(pts[i][0]);
-      }
-      parts[parts.length - 1].push(pts[i]);
-    }
-    // Hold each piece's last value until the reset sample, so the line
-    // reaches the reset instead of stopping a poll interval before it.
-    for (var k = 0; k + 1 < parts.length; k++) {
-      var tail = parts[k][parts[k].length - 1];
-      parts[k].push([parts[k + 1][0][0]].concat(tail.slice(1)));
+      var p = pts[i], prev = pts[i - 1], part = parts[parts.length - 1];
+      var q = p[0] > prev[0] ? before(p[0]) : null;
+      var left = q ? [p[0], q[1], 0, q[3] != null ? q[3] : q[1], q[4] != null ? q[4] : q[1], q[5] || 0] : [p[0]].concat(prev.slice(1, 6));
+      var up = isReset(p) || keys.some(function (k) { return p[k] - left[k] >= RESET_JUMP; });
+      var step = (prev[5] || p[5] || left[5]) && keys.some(function (k) { return Math.abs(p[k] - left[k]) > 1e-9; });
+      if (up || step) part.push(left);
+      if (up) {
+        parts.push([p]);
+        resets.push(p[0]);
+      } else part.push(p);
     }
     return { parts: parts, resets: resets };
+  }
+
+  // A part of a line (lineParts) as drawn, in runs of estimated and
+  // measured stretches (estimatedRuns): an estimated run straight between
+  // its points, as lineAt reads it; a run of readings fitted to a
+  // non-increasing sequence (declining) and smoothed (monotonePath). xy
+  // places a point, key is its value.
+  function drawnRuns(part, key, xy) {
+    return estimatedRuns(part).map(function (run) {
+      var pts = run.estimated ? run.pts : curvePoints(declining(run.pts, key), key);
+      var at = pts.map(function (p) { return xy(p[0], p[key]); });
+      if (at.length === 1) at.push([at[0][0] + 1, at[0][1]]);
+      return { estimated: run.estimated, xy: at, d: run.estimated ? straightPath(at) : monotonePath(at) };
+    });
   }
 
   var WINDOW_SECONDS = { "5h": 5 * 3600, "7d": 7 * 86400 };
   // A current reset this many seconds from the last one in the history is a
   // new reset the history does not hold yet.
   var RESET_DRIFT = 60;
+  // A reset this close to one window length after its reading is a
+  // placeholder of a window that has not started, if the next reading moves
+  // it on by the time passed, within the same tolerance. The engine judges
+  // rolling placeholders with the same 120 s.
+  var SLIDE_TOLERANCE = 120;
 
   // The even pace of one account's window, as segments [a, b, x]: from a to
-  // b the pace is 100 × (x − t) / length, falling to 0% at the reset x.
+  // b the pace is 100 × (x − t) / length, falling to 0% at the reset x. A
+  // segment with x = 0 is a window that has not started, full at 100%.
   // resets lists [t, x] in time order: from the sample at t on, the window
   // was due to reset at x, 0 when unknown. Each entry draws from t, or one
   // window length before x when that is later, until the next entry or x.
   // A window reset early gets a new entry, so the line of the old reset
-  // stops there instead of being squeezed down to 0%; no line is drawn
-  // where the reset is unknown. current is the reset in the status, 0 when
-  // the status reports the window without a reset, or null when it does not
-  // report the window. When it differs from the last entry, the history does
-  // not hold it yet, and it applies from now: a new reset draws from now, an
-  // unknown one ends the line now.
-  function paceSegments(resets, length, current, now) {
+  // stops there instead of being squeezed down to 0%. Where the reset is
+  // unknown, the window has not started: the pace is 100% until the next
+  // entry, or without one up to the end of the axis. A rolling placeholder
+  // (slidingReset) is also 100% until the next entry, instead of a sawtooth
+  // that falls for one poll interval and jumps back to 100%. current is the
+  // reset in the status, 0 when the status reports the window without a
+  // reset, or null when it does not report the window. When it differs from
+  // the last entry, the history does not hold it yet, and it applies from
+  // now: a new reset draws from now, an unknown one is 100% from now on.
+  // points are the account's samples [t, remaining], for slidingReset.
+  // The last entry of a run of placeholders has no next one that moves it
+  // on, and is drawn as a window. Where it still looks like one, its reset
+  // one window length after it, before the next entry and with no quota
+  // used up to that entry, its segment carries true as the 5th element,
+  // for trimPace; the reset of the next entry tells whether the window
+  // started there.
+  function paceSegments(resets, length, current, now, points) {
     var list = (resets || []).filter(function (r) { return Array.isArray(r) && isFinite(r[0]) && isFinite(r[1]); });
     var last = list[list.length - 1];
     var lastKnown = !!last && last[1] > 0;
     if (current != null && isFinite(current) && (!last || now >= last[0])) {
-      if (current > 0 ? !lastKnown || Math.abs(current - last[1]) > RESET_DRIFT : lastKnown) list = list.concat([[now, current > 0 ? current : 0]]);
+      if (current > 0 ? !lastKnown || Math.abs(current - last[1]) > RESET_DRIFT : !last || lastKnown) list = list.concat([[now, current > 0 ? current : 0]]);
     }
     var out = [];
     if (!(length > 0)) return out;
+    var unused = unusedBetween(points), rolling = false;
     // A segment cut by an unknown reset leaves out its end, the time from
     // which the reset is unknown, as the 4th element.
     list.forEach(function (r, i) {
-      var x = r[1];
-      if (!(x > 0)) return;
-      var next = list[i + 1];
+      var x = r[1], next = list[i + 1], after = rolling;
+      rolling = x > 0 && slidingReset(r, next, length, unused);
+      if (!(x > 0) || rolling) {
+        var end = next ? next[0] : Infinity;
+        if (end > r[0]) out.push([r[0], end, 0, false]);
+        return;
+      }
       var a = Math.max(r[0], x - length), b = next ? Math.min(next[0], x) : x;
-      if (b > a) out.push([a, b, x, !!next && !(next[1] > 0) && next[0] <= x]);
+      if (!(b > a)) return;
+      var segment = [a, b, x, !!next && !(next[1] > 0) && next[0] <= x];
+      if (after && next && next[1] > 0 && next[0] < x && Math.abs(x - r[0] - length) <= SLIDE_TOLERANCE && unused(r[0], next[0])) segment.push(true);
+      out.push(segment);
     });
     return out;
   }
 
+  // Whether the entry r of the resets is a rolling placeholder: its reset is
+  // one window length after it, the next entry moves the reset on by the
+  // time passed between them before it came due, and no quota was used
+  // meanwhile. A window that ran to its reset, such as one started by an
+  // ignition that left it at 100%, is no placeholder. The last entry has no
+  // next one to tell, so it is never a placeholder.
+  function slidingReset(r, next, length, unused) {
+    if (!next || !(next[1] > 0) || next[0] >= r[1] || Math.abs(r[1] - r[0] - length) > SLIDE_TOLERANCE) return false;
+    var moved = next[1] - r[1];
+    return moved > RESET_DRIFT && Math.abs(moved - (next[0] - r[0])) <= SLIDE_TOLERANCE && unused(r[0], next[0]);
+  }
+
+  // A test whether every sample from a up to b is at 100%, true without
+  // samples. The calls must come in time order with ranges that do not
+  // overlap, so all of them together read each sample about once.
+  function unusedBetween(points) {
+    var pts = points || [], k = 0;
+    return function (a, b) {
+      while (k < pts.length && pts[k][0] < a) k++;
+      for (var j = k; j < pts.length && pts[j][0] < b; j++) {
+        if (!(pts[j][1] >= 100)) return false;
+      }
+      return true;
+    };
+  }
+
   // Where a line of the even pace starts after its cycle began, because
   // the reset was unknown before or moved within the cycle, it extends
-  // back to the start of the cycle: the last rise of the samples by a reset
-  // (RESET_JUMP) since one window length before its reset. Segments that
-  // follow each other with resets within RESET_DRIFT count as one line, so
-  // a reset that wavers by seconds extends nothing. The extensions are
-  // [a, b, x] like the segments of paceSegments, and the line they extend
-  // stays as it is.
-  function paceExtensions(segments, points, length) {
+  // back to the start of the cycle. The start is the latest cycle boundary
+  // seen since one window length (and RESET_DRIFT) before its reset: a rise
+  // of the samples by a reset (RESET_JUMP), or a reset that came due
+  // (resets, the times of resetTimes) up to the start of the line, however
+  // little the samples rose there. A rise at the first sample of the line
+  // is its start, with no extension: without a reset that came due in the
+  // gap before it, the samples tell no earlier time. Without either, the
+  // start is one window length before the reset, at 100%. A reset moved
+  // before its time, or a rolling placeholder, never came due, so it is no
+  // boundary. Where the same line (a reset within RESET_DRIFT) was drawn
+  // before, such as a reset unknown for a while, the extension starts
+  // where it ended, so the two never run over each other; a reset that
+  // wavers by seconds extends nothing. The extensions are [a, b, x] like
+  // the segments of paceSegments; trimPace leaves out the 100% of a window
+  // that has not started where they overlap it, and a line of another
+  // reset stays as it is.
+  function paceExtensions(segments, points, length, resets) {
     var out = [];
     points = points || [];
     segments.forEach(function (s, i) {
-      var prev = segments[i - 1];
-      if (prev && prev[1] === s[0] && !prev[3] && Math.abs(prev[2] - s[2]) <= RESET_DRIFT) return;
-      if (s[0] <= s[2] - length + RESET_DRIFT) return;
-      var start = null;
+      // A window that has not started is full: no line to extend.
+      if (!(s[2] > 0)) return;
+      var since = s[2] - length;
+      if (s[0] <= since + RESET_DRIFT) return;
+      var start = null, due = resets || [];
+      // A rise counts at the reset that came due since the sample before
+      // it, as the line of estimateLine rises there, or else at its sample;
+      // never before the window length.
       for (var k = 1; k < points.length && points[k][0] <= s[0]; k++) {
-        if (points[k][0] >= s[2] - length - RESET_DRIFT && points[k][1] - points[k - 1][1] >= RESET_JUMP) start = points[k][0];
+        if (points[k][0] < since - RESET_DRIFT || points[k][1] - points[k - 1][1] < RESET_JUMP) continue;
+        start = points[k][0];
+        due.forEach(function (r) {
+          if (r > points[k - 1][0] && r <= points[k][0]) start = r >= since - RESET_DRIFT ? r : Math.min(since, points[k][0]);
+        });
       }
-      if (start != null && start < s[0]) out.push([start, s[0], s[2]]);
+      due.forEach(function (r) {
+        if (r >= since - RESET_DRIFT && r <= s[0] && (start == null || r > start)) start = r;
+      });
+      if (start == null) start = since;
+      for (var j = 0; j < i; j++) {
+        var p = segments[j];
+        if (p[2] > 0 && Math.abs(p[2] - s[2]) <= RESET_DRIFT && p[1] > start) start = p[1];
+      }
+      if (start < s[0]) out.push([start, s[0], s[2]]);
+    });
+    return out;
+  }
+
+  // segments of paceSegments without the 100% of a window that has not
+  // started (x = 0) where an extension (paceExtensions) runs: the
+  // extension tells that the window had started there, and the two lines
+  // would contradict each other. The last of a run of placeholders (the
+  // 5th element) is left out the same way where the extension of the line
+  // right after it runs. Other segments of a known reset stay.
+  function trimPace(segments, extensions) {
+    var out = [];
+    segments.forEach(function (s) {
+      var parts = [s];
+      extensions.forEach(function (e) {
+        if (s[2] > 0 && !(s[4] && e[1] === s[1])) return;
+        var kept = [];
+        parts.forEach(function (p) {
+          if (p[1] <= e[0] || p[0] >= e[1]) { kept.push(p); return; }
+          if (p[0] < e[0]) kept.push([p[0], e[0], p[2], false]);
+          if (p[1] > e[1]) kept.push([e[1], p[1], p[2], p[3]]);
+        });
+        parts = kept;
+      });
+      out.push.apply(out, parts);
     });
     return out;
   }
 
   // The even pace at t, or null outside the segments. Where two segments
-  // meet, the later one counts, and where the reset becomes unknown there
-  // is none.
+  // meet, the later one counts; a line cut where the reset becomes unknown
+  // leaves that moment to the 100% that follows.
   function paceAt(segments, length, t) {
     var value = null;
     segments.forEach(function (s) {
-      if (t >= s[0] && (s[3] ? t < s[1] : t <= s[1])) value = 100 * (s[2] - t) / length;
+      if (t >= s[0] && (s[3] ? t < s[1] : t <= s[1])) value = s[2] > 0 ? 100 * (s[2] - t) / length : 100;
     });
     return value;
   }
 
   // The even pace of a total: the mean of its accounts' even pace weighted
-  // like the total, only while every account has one. parts are
-  // {weight, segments}.
+  // like the total, only while every account has one. An idle account has
+  // one, 100%, so only an account without resets breaks the total. parts
+  // are {weight, segments}.
   function pooledPace(parts, length, t) {
     var sum = 0, total = 0;
     for (var i = 0; i < parts.length; i++) {
@@ -2740,11 +3579,14 @@
   // extended(t) the value of its extensions back to the cycle start, and
   // breaks are the times where either can bend or jump. A pooled row
   // combines the even pace of its accounts, each from its own resets.
+  // Where an extension replaces an account's 100% (trimPace), at(t) of
+  // the account, and so of its total, has no value.
   function rowPace(row, now) {
     var length = WINDOW_SECONDS[historyWindow];
     var parts = !length ? [] : (row.children || [row]).map(function (r) {
-      var segments = paceSegments(r.resets, length, r.reset, now);
-      return { weight: row.children ? r.weight : 1, segments: segments, extensions: paceExtensions(segments, r.points, length) };
+      var segments = paceSegments(r.resets, length, r.reset, now, r.samples);
+      var extensions = paceExtensions(segments, r.samples, length, resetTimes(r.resets, now));
+      return { weight: row.children ? r.weight : 1, segments: trimPace(segments, extensions), extensions: extensions };
     });
     var breaks = [];
     parts.forEach(function (part) {
@@ -2794,10 +3636,12 @@
   }
 
   // The current rate of a 5-hour window, in points per second (rate): the
-  // recent slope of this cycle's lowest readings so far (cycleFloor). held
-  // tells whether the latest value counts until now, as a pause.
+  // recent slope of this cycle's lowest readings so far (sampleFloor, and
+  // pooledSamples for a total), which leave out the estimates. held tells
+  // whether the latest value counts until now, as a pause.
   function currentRate(row, now) {
-    var floor = row.floor, start = 0;
+    var floor = row.sampleFloor, start = 0;
+    if (!floor.length) return { rate: null, held: false };
     for (var i = 1; i < floor.length; i++) if (floor[i][1] > floor[i - 1][1]) start = i;
     var pts = floor.slice(start), tail = pts[pts.length - 1];
     var held = now - tail[0] > (tail[2] === 1 ? HOLD_AFTER : Math.max(HOLD_AFTER, sampleStep() * 1.5));
@@ -2811,11 +3655,12 @@
   // the rate follows the daily rhythm of use rather than its latest hours.
   // A pooled row averages the rates of its accounts by their weights, each
   // from its own reset, over the accounts with a cycle under way and a
-  // sample in it. Null when there is none.
+  // sample in it. The estimates of estimateLine do not count. Null when
+  // there is none.
   function cycleRate(row, now) {
     var length = WINDOW_SECONDS[historyWindow], sum = 0, total = 0;
     (row.children || [row]).forEach(function (r) {
-      var start = r.reset - length, low = r.floor[r.floor.length - 1];
+      var floor = r.sampleFloor, start = r.reset - length, low = floor[floor.length - 1];
       if (!low || !r.reset || start >= now || r.reset <= now || low[0] < start) return;
       sum += r.weight * (100 - low[1]) / (now - start);
       total += r.weight;
@@ -2831,8 +3676,8 @@
   // ends, now; for a 5-hour window whose rate does not yet hold the latest
   // value until now, at the latest sample, so the line does not level off
   // before a projection that still falls. Null without a reset ahead on the
-  // axis, without current data, with nothing left, without a rate, or for
-  // a total whose latest value is estimated.
+  // axis, without current data, with nothing left, without a rate, or when
+  // the latest value is estimated (estimateLine, pooled).
   function projection(row, g, lastRun, limit) {
     var last = row.points[row.points.length - 1];
     if (g.to <= g.now || !lastRun || lastRun.end < g.now - limit || !(last[1] > 0)) return null;
@@ -2856,34 +3701,43 @@
   // projection at the current rate. A pooled row adds a band from its
   // lowest to its highest account.
   function renderDetail(row, head, box) {
-    var g = chartView, limit = gapLimit();
-    snapPoints = row.points;
+    var g = chartGeom, limit = gapLimit();
+    // The pointer and the arrow keys stop at readings only, not at the
+    // estimated points without one; see snapTime.
+    var marks = snapPoints = readingsOf(row);
+    snapRow = row;
     var group = !!row.children;
     // An inactive window ends at its last sample, without projection or
     // even pace.
     var stretches = runs(row.points, limit, row.inactive ? row.lastAt : g.now);
     var lastRun = stretches[stretches.length - 1];
     var ahead = row.inactive ? null : projection(row, g, lastRun, limit);
-    // Hold the last value to the end of each stretch so the line reaches it;
-    // the last stretch only to the start of the projection. One account
-    // resetting raises a pooled total by its share; the total line breaks
-    // only when that share is a visible jump.
+    // The line and the band of a total, in parts that break at resets
+    // (lineParts). One account resetting raises a total by its share; the
+    // total line breaks there as the account's does. Each stretch holds
+    // its last value to its end so the line reaches it; the last stretch
+    // only to the start of the projection.
+    function before(t) { return rowAt(row, t, limit, "points", true); }
     var pieces = stretches.map(function (run) {
-      var pts = run.pts.slice(), tail = pts[pts.length - 1], end = ahead && run === lastRun ? ahead.t0 : run.end;
-      if (end > tail[0]) pts.push([end].concat(tail.slice(1)));
-      return { pts: pts, split: splitAtResets(pts, [1]) };
+      var end = ahead && run === lastRun ? ahead.t0 : run.end;
+      function held(split) {
+        var part = split.parts[split.parts.length - 1], tail = part[part.length - 1];
+        if (end > tail[0]) part.push([end].concat(tail.slice(1, 6)));
+        return split;
+      }
+      return { line: held(lineParts(run.pts, before, [1])), band: group ? held(lineParts(run.pts, before, [3, 4])) : null };
     });
     var resets = [];
-    pieces.forEach(function (piece) { resets = resets.concat(piece.split.resets); });
+    pieces.forEach(function (piece) { resets = resets.concat(piece.line.resets); });
     var even = row.inactive ? { breaks: [], at: function () { return null; }, extended: function () { return null; } } : rowPace(row, g.now);
 
-    head.appendChild(el("span", { class: "detail-name" }, (row.orphan ? [el("span", { class: SENSITIVE, text: row.name })] : maskedNodes(row.name)).concat([" · " + translate(historyWindow === "5h" ? "quota_5h" : "quota_7d")])));
+    head.appendChild(el("span", { class: "detail-name" }, maskedNodes(row.name).concat([" · " + translate(historyWindow === "5h" ? "quota_5h" : "quota_7d")])));
     if (row.inactive) head.appendChild(badge("muted", translate("inactive")));
     head.appendChild(el("span", { class: "muted" + (group ? "" : " " + SENSITIVE), text: group ? translate("pooled_note", row.children.length) : row.sub }));
     head.appendChild(el("span", { class: "detail-tools" }, [maskButton(), snapshotButton("snapshot_detail", function () { return [$("chart-detail-wrap")]; })]));
     if (row.inactive) {
       head.appendChild(el("span", { class: "detail-stat" }, [document.createTextNode(translate("stat_last")),
-        el("strong", { text: pct(row.last) + " · " + fmtDateTime(unixDate(row.lastAt)) })]));
+        el("strong", { text: pct(row.last) + (row.lastAt != null ? " · " + fmtDateTime(unixDate(row.lastAt)) : "") })]));
     }
     // The difference from the even pace: green with more left than the pace
     // leaves, red with less.
@@ -2896,7 +3750,7 @@
 
     var H = 206, top = 22, bottom = 24, plotH = H - top - bottom;
     function y(v) { return top + (1 - v / 100) * plotH; }
-    var spoken = masked && (row.orphan || hasSecret(row.name)) ? accountAlias(row.account) : row.name;
+    var spoken = masked && hasSecret(row.name) ? accountAlias(row.account) : row.name;
     var root = svg("svg", { viewBox: "0 0 " + g.width + " " + H, role: "img", "aria-label": translate("detail_aria", spoken) });
     var defs = hatchPattern(root);
     var fade = svg("linearGradient", { id: "chart-fade", x1: 0, x2: 0, y1: 0, y2: 1 });
@@ -2915,7 +3769,7 @@
     var low = status.config ? Number(status.config.low_threshold) : 0;
     if (low > 0 && low < 100) {
       root.appendChild(svg("line", { x1: g.labelW, x2: g.labelW + g.plotW, y1: y(low), y2: y(low), stroke: cssVar("--viz-failure"), "stroke-opacity": 0.5, "stroke-dasharray": "4 4" }));
-      root.appendChild(svgText({ x: g.labelW - 8, y: y(low) + 4, "text-anchor": "end", "font-size": 11, fill: cssVar("--viz-failure") }, low + "%"));
+      root.appendChild(svgText({ x: g.labelW - 8, y: y(low) + 4, "text-anchor": "end", "font-size": 11, fill: cssVar("--failure-text") }, axisPercent(low)));
     }
     // The time the projection runs out goes on the time axis, in place of the
     // tick labels it would cover.
@@ -2985,31 +3839,41 @@
     // dashes of the even pace and the dots of the projection.
     if (extendedD) plot.appendChild(svg("path", { d: extendedD, fill: "none", stroke: cssVar("--text-tertiary"), "stroke-opacity": 0.8, "stroke-width": 1.5, "stroke-dasharray": "8 3 1.5 3" }));
     $("legend-pace-extended").hidden = !extendedD;
+    // The band of a total is explained in the legend, which keeps the
+    // heading to one short line.
+    $("legend-band").hidden = !group;
     var estimatedShown = false;
+    function place(t, v) { return [g.x(t), y(v)]; }
     pieces.forEach(function (piece) {
-      if (group) splitAtResets(piece.pts, [3, 4]).parts.forEach(function (part) {
+      // The band from the lowest account to the highest: the upper edge
+      // forward, the lower one back, each drawn as the line is.
+      if (group) piece.band.parts.forEach(function (part) {
         if (part.length < 2) return;
-        var upper = curvePoints(declining(part, 4), 4).map(function (p) { return [g.x(p[0]), y(p[4])]; });
-        var lower = curvePoints(declining(part, 3), 3).map(function (p) { return [g.x(p[0]), y(p[3])]; }).reverse();
-        plot.appendChild(svg("path", { d: monotonePath(upper) + monotonePath(lower).replace(/^M/, "L") + "Z", fill: cssVar("--text-secondary"), "fill-opacity": 0.13 }));
+        var upper = drawnRuns(part, 4, place).map(function (run) { return run.d; });
+        var lower = drawnRuns(part, 3, place).reverse().map(function (run) {
+          var back = run.xy.slice().reverse();
+          return run.estimated ? straightPath(back) : monotonePath(back);
+        });
+        var d = upper.concat(lower).map(function (s, k) { return k ? s.replace(/^M/, "L") : s; }).join("");
+        plot.appendChild(svg("path", { d: d + "Z", fill: cssVar("--text-secondary"), "fill-opacity": 0.13 }));
       });
-      // Each piece starts at its reset sample, so the return to full is a
-      // break in the line rather than a slope that never happened.
-      // A total with an account's share estimated (pooled) is dashed there.
-      piece.split.parts.forEach(function (part) {
-        estimatedRuns(declining(part, 1)).forEach(function (run) {
-          var xy = curvePoints(run.pts, 1).map(function (p) { return [g.x(p[0]), y(p[1])]; });
-          if (xy.length === 1) xy.push([xy[0][0] + 1, xy[0][1]]);
-          var d = monotonePath(xy);
-          if (!group) plot.appendChild(svg("path", { d: d + "L" + xy[xy.length - 1][0] + " " + y(0) + "L" + xy[0][0] + " " + y(0) + "Z", fill: "url(#chart-fade)" }));
+      // Each part starts at its reset, so the return to full is a break in
+      // the line rather than a slope that never happened. Estimated
+      // stretches (estimateLine, and a total with an account's share
+      // estimated, pooled) are solid at 0.7 opacity, and straight between
+      // their points, as lineAt and the tooltips read them.
+      piece.line.parts.forEach(function (part) {
+        drawnRuns(part, 1, place).forEach(function (run) {
+          var d = run.d, ends = run.xy;
+          if (!group) plot.appendChild(svg("path", { d: d + "L" + ends[ends.length - 1][0] + " " + y(0) + "L" + ends[0][0] + " " + y(0) + "Z", fill: "url(#chart-fade)" }));
           var line = { d: d, fill: "none", stroke: cssVar("--text-primary"), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" };
-          if (run.estimated) { line["stroke-dasharray"] = "5 4"; line["stroke-opacity"] = 0.7; }
+          if (run.estimated) line["stroke-opacity"] = 0.7;
           plot.appendChild(svg("path", line));
           if (run.estimated) estimatedShown = true;
         });
       });
     });
-    // Like the extension's, the legend explains the dashes only when drawn.
+    // Like the extension's, the legend explains estimated stretches only when drawn.
     $("legend-estimated").hidden = !estimatedShown;
     var lastLabel = -99;
     resets.forEach(function (t) {
@@ -3041,24 +3905,30 @@
       if (outLabel) root.appendChild(svgText({ x: outLabel.x, y: H - 6, "text-anchor": "middle", "font-size": 11, "font-weight": 650, fill: cssVar("--text-primary") }, outLabel.text));
       else root.appendChild(svgText({ x: rightX, y: py + 4, "font-size": 12, "font-weight": 650, fill: cssVar("--text-secondary") }, pct(ahead.left)));
     }
+    // The dot marks the latest value where it is measured; an estimate
+    // there, also of some accounts of a total, ends the line without one,
+    // as without a projection.
     var last = row.points[row.points.length - 1];
-    if (last && !row.inactive && lastRun.end >= g.now - limit) {
+    if (last && !last[5] && !row.inactive && lastRun.end >= g.now - limit) {
       root.appendChild(svg("circle", { cx: g.x(ahead ? ahead.t0 : lastRun.end), cy: y(last[1]), r: 4, fill: cssVar("--text-primary"), stroke: cssVar("--bg-primary"), "stroke-width": 2 }));
     }
     // An axis that ends now shows the current value and the even pace at the
     // ends of their lines, with the difference between them. The difference
-    // sits halfway, and values too close to it move apart.
+    // sits halfway, and values too close to it move apart. The current value
+    // is where the line ends (lineEnd).
     if (g.to <= g.now && !row.inactive) {
-      var yNow = y(row.last), yPace = pace == null ? null : y(pace);
-      if (yPace == null) root.appendChild(svgText({ x: rightX, y: yNow + 4, "font-size": 13, "font-weight": 650, fill: cssVar("--text-primary") }, pct(row.last)));
+      var endValue = lineEnd(row);
+      var endDiff = pace == null ? null : Math.round(endValue - pace);
+      var yNow = y(endValue), yPace = pace == null ? null : y(pace);
+      if (yPace == null) root.appendChild(svgText({ x: rightX, y: yNow + 4, "font-size": 13, "font-weight": 650, fill: cssVar("--text-primary") }, pct(endValue)));
       else {
         var mid = (yNow + yPace) / 2, upper = yNow <= yPace;
         var yA = Math.min(upper ? yNow : yPace, mid - LABEL_H), yB = Math.max(upper ? yPace : yNow, mid + LABEL_H);
         var shift = Math.max(0, top - yA) - Math.max(0, yB - (top + plotH));
-        root.appendChild(svgText({ x: rightX, y: (upper ? yA : yB) + shift + 4, "font-size": 13, "font-weight": 650, fill: cssVar("--text-primary") }, pct(row.last)));
+        root.appendChild(svgText({ x: rightX, y: (upper ? yA : yB) + shift + 4, "font-size": 13, "font-weight": 650, fill: cssVar("--text-primary") }, pct(endValue)));
         root.appendChild(svgText({ x: rightX, y: (upper ? yB : yA) + shift + 4, "font-size": 12, fill: cssVar("--text-tertiary") }, pct(pace)));
         root.appendChild(svgText({ x: rightX, y: mid + shift + 4, "font-size": 12, "font-weight": 650,
-          fill: cssVar(diff > 0 ? "--viz-success" : diff < 0 ? "--viz-failure" : "--text-secondary") }, fmtDiff(diff)));
+          fill: cssVar(endDiff > 0 ? "--success-text" : endDiff < 0 ? "--failure-text" : "--text-secondary") }, fmtDiff(endDiff)));
       }
     }
 
@@ -3075,20 +3945,20 @@
     var tip = el("div", { class: "tooltip", hidden: true });
     box.appendChild(tip);
 
-    // Keyboard: step through the samples on the axis.
+    // Keyboard: step through the readings on the axis.
     var keyIndex = -1, first = 0;
-    while (first < row.points.length - 1 && row.points[first][0] < g.from) first++;
+    while (first < marks.length - 1 && marks[first][0] < g.from) first++;
     function showSample(i) {
-      if (i < first || i >= row.points.length) return;
+      if (i < first || i >= marks.length) return;
       keyIndex = i;
       hoverSource = "detail";
-      setHover(row.points[i][0], row.id);
+      setHover(marks[i][0], row.id);
     }
-    hit.addEventListener("focus", function () { showSample(keyIndex < 0 ? row.points.length - 1 : keyIndex); });
+    hit.addEventListener("focus", function () { showSample(keyIndex < 0 ? marks.length - 1 : keyIndex); });
     hit.addEventListener("blur", function () { setHover(null); });
     hit.addEventListener("keydown", function (e) {
       if (e.key === "ArrowLeft") { showSample(Math.max(first, keyIndex - 1)); e.preventDefault(); }
-      if (e.key === "ArrowRight") { showSample(Math.min(row.points.length - 1, keyIndex + 1)); e.preventDefault(); }
+      if (e.key === "ArrowRight") { showSample(Math.min(marks.length - 1, keyIndex + 1)); e.preventDefault(); }
     });
 
     function paceRow(t) {
@@ -3117,8 +3987,7 @@
         placeTip(tip, box, g, t, 6);
         return;
       }
-      var p = valueAt(row.points, t);
-      if (p && (t - p[0] > limit || (row.inactive && t > row.lastAt))) p = null;
+      var p = rowAt(row, t, limit);
       if (p) { dot.setAttribute("cx", g.x(p[0])); dot.setAttribute("cy", y(p[1])); dot.setAttribute("visibility", "visible"); }
       else dot.setAttribute("visibility", "hidden");
       if (hoverSource !== "detail") { tip.hidden = true; return; }
@@ -3127,12 +3996,13 @@
       if (group) {
         tipRow(tip, translate("total") + (p && p[5] ? translate("estimated_suffix") : ""), p ? p[1] : null, true);
         row.children.slice(0, 6).forEach(function (c) {
-          var q = valueAt(c.points, t);
-          tipRow(tip, "　" + c.sub, q && t - q[0] <= limit ? q[1] : null, false);
+          var q = rowAt(c, t, limit);
+          tipRow(tip, accountTipText(c, q), q ? q[1] : null, false);
         });
         if (row.children.length > 6) tip.appendChild(el("div", { class: "row muted", text: translate("more_accounts", row.children.length - 6) }));
       } else {
-        tipRow(tip, row.name + (p ? translate(p[2] === 1 ? "passive_sample" : "active_sample") : ""), p ? p[1] : null, true);
+        var kind = !p ? "" : p[5] ? "estimated_suffix" : p[2] === 1 ? "passive_sample" : "active_sample";
+        tipRow(tip, row.name + (kind ? translate(kind) : ""), p ? p[1] : null, true);
       }
       paceRow(t);
       var near = (g.to - g.from) / g.plotW * 8;
@@ -3142,11 +4012,26 @@
     });
   }
 
+  // The value the detail line of row ends at: the latest reading (last), or
+  // the estimate the line ends in (estimateLine, pooled), such as 100%
+  // after a reset that no reading has come in for yet.
+  function lineEnd(row) {
+    var last = row.points[row.points.length - 1];
+    return last && last[5] ? last[1] : row.last;
+  }
+
+  // A y-axis label of the detail chart, such as the low threshold, with at
+  // most one decimal: "12.5%" fits the SIDE_GAP pixels left of the plot
+  // beside the heading, which "12.345%" would cross into.
+  function axisPercent(v) {
+    return Math.round(v * 10) / 10 + "%";
+  }
+
   // The detail chart's heading goes, as a column (.side), into the blank
   // left of the plot that lines the plot up with the overview; the plot
   // stays where it is. The y-axis labels keep the right SIDE_GAP pixels of
   // the blank. Where the blank is too narrow, in a chart below 640 pixels
-  // wide (labelW 120), or too short for the heading, such as with a long
+  // wide (labelW 132), or too short for the heading, such as with a long
   // name, the heading stays above the chart.
   var SIDE_GAP = 46;
   function placeDetailHead(wrap, head, box, g) {
@@ -3159,38 +4044,74 @@
 
   function hoverAt(e, root, rowId, source) {
     var rect = root.getBoundingClientRect();
-    var t = chartView.t((e.clientX - rect.left) / rect.width * chartView.width);
-    if (t < chartView.from || t > chartView.to) { setHover(null); return; }
+    var t = chartGeom.t((e.clientX - rect.left) / rect.width * chartGeom.width);
+    if (t < chartGeom.from || t > chartGeom.to) { setHover(null); return; }
     hoverSource = source;
     setHover(snapTime(t), rowId);
   }
 
-  // The nearest sample of the detail row, so the crosshair and tooltip show a
-  // measured time. Inside a data gap and after now the pointer's own time is
-  // kept.
+  // The nearest reading of the detail row (readingsOf), so the crosshair
+  // and tooltip show a measured time. Where the row is estimated at the
+  // pointer's time (rowAt; a total where every account is), only a
+  // reading within half a sample step, SNAP_PX pixels and a quarter of
+  // the estimated stretch (estimatedSpan) catches the pointer, so the
+  // estimates in between can be pointed at, the middle half of a short
+  // stretch too; elsewhere one within the gap limit does. Beyond that,
+  // and after now, the pointer's own time is kept.
   function snapTime(t) {
-    if (t > chartView.now) return t;
-    var best = null;
+    if (t > chartGeom.now) return t;
+    var best = null, limit = gapLimit();
     snapPoints.forEach(function (p) {
-      if (p[0] >= chartView.from && p[0] <= chartView.to && (best == null || Math.abs(p[0] - t) < Math.abs(best - t))) best = p[0];
+      if (p[0] >= chartGeom.from && p[0] <= chartGeom.to && (best == null || Math.abs(p[0] - t) < Math.abs(best - t))) best = p[0];
     });
-    return best != null && Math.abs(best - t) <= gapLimit() ? best : t;
+    var here = snapRow ? rowAt(snapRow, t, limit) : null, reach = limit;
+    if (here && here[5] === 2) {
+      reach = Math.min(sampleStep() / 2, SNAP_PX * (chartGeom.to - chartGeom.from) / chartGeom.plotW);
+      reach = Math.min(reach, estimatedSpan(snapRow, t, limit, 4 * reach) / 4);
+    }
+    return best != null && Math.abs(best - t) <= reach ? best : t;
+  }
+
+  // The length of the stretch around t where row is estimated (rowAt, a
+  // total where every account is): from point to point of the row, as
+  // long as the row is estimated halfway between two points: between two
+  // points it is measured or estimated throughout (lineAt). A stretch
+  // longer than enough is not followed further. After the last point, the
+  // stretch ends at t.
+  function estimatedSpan(row, t, limit, enough) {
+    var pts = row.points, lo = 0, hi = pts.length;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (pts[mid][0] <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    function estimated(i) {
+      var p = pts[i] && pts[i + 1] ? rowAt(row, (pts[i][0] + pts[i + 1][0]) / 2, limit) : null;
+      return !!p && p[5] === 2;
+    }
+    var a = lo - 1, b = lo;
+    if (a < 0) return 0;
+    var start = pts[a][0], end = b < pts.length ? pts[b][0] : t;
+    while (end - start < enough && estimated(a - 1)) start = pts[--a][0];
+    while (end - start < enough && b < pts.length && estimated(b)) end = pts[++b][0];
+    return end - start;
   }
 
   function setHover(t, rowId) {
     hoverListeners.forEach(function (fn) { fn(t, rowId); });
   }
 
-  // The table covers the requested range, without the sample before it.
+  // The table covers the requested range, without the sample before it,
+  // and the readings only, not the estimated points of estimateLine.
   function renderChartTable(rows) {
     var table = $("chart-table");
     var from = new Date(history.from).getTime() / 1000;
     clear(table);
     rows.forEach(function (r) {
       (r.children || [r]).forEach(function (c) {
-        var values = c.points.filter(function (p) { return p[0] >= from; }).map(function (p) { return p[1]; });
+        var values = c.samples.filter(function (p) { return p[0] >= from; }).map(function (p) { return p[1]; });
         table.appendChild(el("tr", {}, [
-          c.orphan ? el("td", { class: SENSITIVE, text: c.name }) : el("td", {}, maskedNodes(c.name)),
+          el("td", {}, maskedNodes(c.name)),
           el("td", { class: SENSITIVE, text: c.sub }),
           el("td", { class: "num", text: pct(c.last) }),
           el("td", { class: "num", text: pct(values.length ? Math.min.apply(null, values) : null) }),
@@ -3216,6 +4137,7 @@
   // which lays the page out while the chart is empty. The card keeps its
   // height meanwhile, or the shorter page would pull the scroll position up.
   function renderChart() {
+    if (!contentReady) return;
     renderLegend();
     // The chart measures its width, so a hidden chart is drawn when its view
     // shows.
@@ -3233,11 +4155,13 @@
     var overview = $("chart"), head = $("chart-detail-head"), detail = $("chart-detail");
     chartBehind = false;
     $("legend-estimated").hidden = true;
+    $("legend-band").hidden = true;
     overview.classList.toggle("loading", historyLoading !== "" && historyLoading !== historyKey(historyWindow, historyRange));
     clear(overview); clear(head); clear(detail);
     clear($("chart-table"));
     hoverListeners = [];
     snapPoints = [];
+    snapRow = null;
     $("chart-detail-wrap").hidden = true;
     if (!history || !status) {
       overview.appendChild(el("div", { class: "empty", text: historyFailed ? translate("history_failed", historyFailed) : translate("loading") }));
@@ -3253,7 +4177,7 @@
     renderOverview(rows, overview, axisEnd(selected));
     $("chart-detail-wrap").hidden = false;
     renderDetail(selected, head, detail);
-    placeDetailHead($("chart-detail-wrap"), head, detail, chartView);
+    placeDetailHead($("chart-detail-wrap"), head, detail, chartGeom);
     renderChartTable(rows);
     $("legend-projection").textContent = translate("legend_projection_" + historyWindow);
   }
@@ -3392,21 +4316,37 @@
     return RANGES[kind].some(function (r) { return r[0] === saved; }) ? saved : DEFAULT_RANGE[kind];
   }
 
-  // Restores the chart state when the page opens. A switch that is off
-  // deletes its record, as turning it off on this page would.
-  function restoreChartFilters() {
+  // Restores the chart state while the app is hidden (see preparePage). The
+  // switches are set from the config first; one that is off deletes its
+  // record, as turning it off on this page would. A saved window that no
+  // account reports is offered while its history has samples in the range
+  // (windowKinds), which is not loaded yet: its history is read first, for
+  // LOAD_TIMEOUT at most, and the promise returned resolves once the window
+  // is chosen. Returns null when nothing is to be read.
+  function restoreChartState() {
+    var effective = effectiveConfig(), form = $("settings").elements;
+    ["remember_chart_filters", "remember_chart_expanded"].forEach(function (name) { fillInput(form[name], effective); });
     restoreChartExpanded();
     if (!rememberChart()) {
       try { localStorage.removeItem(CHART_STORE); } catch (err) {}
-      return;
+      return null;
     }
-    var saved = storedChartFilters();
-    if (windowKinds().indexOf(saved.window) >= 0) chartWindow = saved.window;
+    var saved = storedChartFilters(), known = windowKinds().indexOf(saved.window) >= 0;
+    if (known) chartWindow = saved.window;
     if (saved.sort === "default" || saved.sort === "low") chartSort = saved.sort;
     range = rangeFor(chartWindow);
     pressSegment("window-buttons", chartWindow);
     pressSegment("sort-buttons", chartSort);
     renderRangeButtons();
+    if (known || !Object.prototype.hasOwnProperty.call(RANGES, saved.window)) return null;
+    return fetchHistory(saved.window, rangeFor(saved.window), false, LOAD_TIMEOUT).catch(function () {}).then(function () {
+      if (windowKinds().indexOf(saved.window) < 0) return;
+      chartWindow = saved.window;
+      range = rangeFor(chartWindow);
+      renderWindowButtons();
+      pressSegment("window-buttons", chartWindow);
+      renderRangeButtons();
+    });
   }
 
   // History responses by window and range. A chosen chart that is cached is
@@ -3417,23 +4357,32 @@
   var historyCache = {};
   var historyPending = {};
   var historySeq = 0;
+  var historyGen = 0;
   var historyTicket = 0;
   var historyRange = "";
   var historyLoading = "";
   var historyFailed = "";
+  // A history request gives up after this long unless the caller sets
+  // another limit, so one that hangs does not hold historyLoading, which
+  // skips the refreshes of the chart (refreshHistory).
+  var HISTORY_TIMEOUT = 30000;
 
   function historyKey(kind, name) { return kind + "|" + name; }
 
   // Requests a history, or joins the request for it that is under way unless
-  // fresh is set. The cache keeps the response of the latest request, and
-  // the promise resolves to it.
-  function fetchHistory(kind, name, fresh) {
+  // fresh is set; timeout is that of api, HISTORY_TIMEOUT when not given.
+  // The cache keeps the response of the latest request, and the promise
+  // resolves to it. A request sent before the cache was dropped
+  // (noteGroups) resolves to its own response and leaves the cache as it
+  // is.
+  function fetchHistory(kind, name, fresh, timeout) {
     var key = historyKey(kind, name);
     if (historyPending[key] && !fresh) return historyPending[key].promise;
-    var seq = ++historySeq;
+    var seq = ++historySeq, gen = historyGen;
     var entry = { seq: seq };
     var done = function () { if (historyPending[key] === entry) delete historyPending[key]; };
-    entry.promise = api("GET", API + "/history?range=" + name + "&window=" + kind).then(function (data) {
+    entry.promise = api("GET", API + "/history?range=" + name + "&window=" + kind, undefined, timeout || HISTORY_TIMEOUT).then(function (data) {
+      if (gen !== historyGen) return data;
       var cached = historyCache[key];
       if (!cached || cached.seq < seq) historyCache[key] = { seq: seq, data: data };
       done();
@@ -3560,9 +4509,9 @@
     var names = p.groups.slice();
     (status.accounts || []).forEach(function (a) {
       if (a.provider !== p.id) return;
-      (a.groups || []).forEach(function (g) { if (names.indexOf(g.source_label) < 0) names.push(g.source_label); });
+      (a.groups || []).forEach(function (g) { if (g.source_label && names.indexOf(g.source_label) < 0) names.push(g.source_label); });
     });
-    (selected || []).forEach(function (name) { if (names.indexOf(name) < 0) names.push(name); });
+    (selected || []).forEach(function (name) { if (name && names.indexOf(name) < 0) names.push(name); });
     return names;
   }
 
@@ -3583,11 +4532,67 @@
     return providerList().filter(function (p) { return p.groups && p.groups.length; });
   }
 
+  // The edits of "Quota groups shown" not yet known to be applied, by
+  // "<provider>|<source label>": {shown}, a new object for each edit. They
+  // are what the page saves in hidden_groups; the checkboxes show them and
+  // record changes in them, so a refill, or a checkbox made again after its
+  // group left and came back, does not undo an edit still being saved.
+  // refillSaved drops an edit once a save of it is applied.
+  var shownEdits = {};
+
+  // Quota groups offered under "Quota groups shown": the provider's groups,
+  // the groups seen on its accounts, the hidden ones and those of
+  // shownEdits, in a stable order. hidden lists hidden_groups.
+  function shownGroupChoices(p, hidden) {
+    var names = (p.groups || []).slice(), prefix = p.id + "|";
+    (status.accounts || []).forEach(function (a) {
+      if (a.provider !== p.id) return;
+      (a.groups || []).forEach(function (g) { if (g.source_label && names.indexOf(g.source_label) < 0) names.push(g.source_label); });
+    });
+    (hidden || []).concat(Object.keys(shownEdits)).forEach(function (id) {
+      if (typeof id === "string" && id.indexOf(prefix) === 0 && names.indexOf(id.slice(prefix.length)) < 0) names.push(id.slice(prefix.length));
+    });
+    return names;
+  }
+
+  // One checkbox per quota group of p, checked while the group shows, or
+  // while its edit in shownEdits shows it, with the value
+  // "<provider>|<source label>" of hidden_groups. A service with a single
+  // group shows no checkboxes unless that group is hidden.
+  function renderShownGroups(p, hidden) {
+    var box = document.querySelector("[data-shown-groups='" + p.id + "']");
+    if (!box) return;
+    var list = box.querySelector(".checks"), existing = new Map(), anyHidden = false;
+    Array.prototype.forEach.call(list.querySelectorAll("[data-shown-group]"), function (input) { existing.set(input.getAttribute("data-shown-group"), input); });
+    clear(list);
+    var names = shownGroupChoices(p, hidden);
+    names.forEach(function (name) {
+      var id = p.id + "|" + name;
+      var input = existing.get(id) || el("input", { type: "checkbox", "data-shown-group": id });
+      var edit = Object.prototype.hasOwnProperty.call(shownEdits, id) ? shownEdits[id] : null;
+      input.checked = edit ? edit.shown : (hidden || []).indexOf(id) < 0;
+      if (!input.checked) anyHidden = true;
+      list.appendChild(el("label", { class: "inline" }, [input, document.createTextNode(name)]));
+    });
+    box.hidden = names.length < 2 && !anyHidden;
+  }
+
+  // Refills the checkboxes of renderShownGroups, except those of a service
+  // where active, the focused element, is.
+  function renderAllShownGroups(effective, active) {
+    providerList().forEach(function (p) {
+      var box = document.querySelector("[data-shown-groups='" + p.id + "']");
+      if (!(box && active && box.contains(active))) renderShownGroups(p, effective.hidden_groups);
+    });
+  }
+
+  // "+8" or "-3.5" for an offset in seconds.
+  function utcOffset(seconds) {
+    return (seconds >= 0 ? "+" : "-") + Math.abs(seconds / 3600);
+  }
+
   function timezoneText() {
-    var offset = offsetSeconds() / 3600;
-    var name = status && status.timezone && status.timezone !== "Local" ? status.timezone : "";
-    var sign = offset >= 0 ? "+" : "-";
-    var utc = "UTC" + sign + Math.abs(offset);
+    var name = zoneSet(status) ? status.timezone : "", utc = "UTC" + utcOffset(offsetSeconds());
     var source = rawConfig.timezone || rawConfig.timezone_offset_hours !== undefined ? translate("tz_config") : translate("tz_cpa");
     return translate("tz_note", name ? name + " (" + utc + ")" : utc, source);
   }
@@ -3612,17 +4617,47 @@
   }
 
   // Fields with data-format edit an object as text: "headers" as one
-  // "Name: value" line per header, "json" as JSON.
+  // "Name: value" line per header, "json" as JSON, "hours" a list of
+  // numbers as "24, 10".
   function formatValue(format, value) {
+    if (format === "hours") return Array.isArray(value) ? value.join(", ") : "";
     if (!value || typeof value !== "object" || !Object.keys(value).length) return "";
     if (format === "headers") return Object.keys(value).map(function (name) { return name + ": " + value[name]; }).join("\n");
     return JSON.stringify(value);
   }
 
-  // parseValue returns the object for the text of a data-format field, null
-  // for empty text, or throws with a message for the field.
-  function parseValue(format, text) {
+  // The lead times of the reset reminders, in hours, by window kind: the
+  // range config.Parse keeps them in, and the message for a value outside it.
+  var REMINDER_HOURS = {
+    five_hour: { min: 0.5, max: 4.5, invalid: "hours_invalid_5h" },
+    seven_day: { min: 1, max: 167, invalid: "hours_invalid_7d" }
+  };
+  var REMINDER_HOURS_MAX = 3;
+
+  // The lead times in the text of an "hours" field, for the window kind
+  // named by the last part of name: numbers separated by commas (English or
+  // Chinese) or spaces, without duplicates, largest first. Throws with a
+  // message for the field when the text is empty, holds anything but numbers
+  // in range, or more than REMINDER_HOURS_MAX of them.
+  function parseHours(text, name) {
+    var range = REMINDER_HOURS[name.split(".").pop()];
+    var parts = text.split(/[,，\s]+/).filter(Boolean);
+    if (!parts.length) throw new Error(translate("hours_empty"));
+    var hours = [];
+    parts.forEach(function (part) {
+      var value = /^(\d+(\.\d*)?|\.\d+)$/.test(part) ? Number(part) : NaN;
+      if (!(value >= range.min && value <= range.max)) throw new Error(translate(range.invalid));
+      if (hours.indexOf(value) < 0) hours.push(value);
+    });
+    if (hours.length > REMINDER_HOURS_MAX) throw new Error(translate("hours_too_many"));
+    return hours.sort(function (a, b) { return b - a; });
+  }
+
+  // parseValue returns the object for the text of a data-format field named
+  // name, null for empty text, or throws with a message for the field.
+  function parseValue(format, text, name) {
     text = text.trim();
+    if (format === "hours") return parseHours(text, name);
     if (!text) return null;
     if (format === "headers") {
       var headers = {};
@@ -3671,9 +4706,12 @@
         renderGroupChecks(p, getPath(effective, "providers." + p.id + ".groups"));
       }
     });
+    if (!keys) renderAllShownGroups(effective, null);
+    else if (keys.hidden_groups) renderAllShownGroups(effective, active);
     settingsFilled = true;
     $("timezone-note").textContent = timezoneText();
     renderIgnitionOff();
+    renderIgnitionSlots();
     renderMcp();
   }
 
@@ -3748,6 +4786,7 @@
   // The top-level config key a settings input belongs to.
   function inputTop(input) {
     if (input.hasAttribute && input.hasAttribute("data-group")) return "providers";
+    if (input.hasAttribute && input.hasAttribute("data-shown-group")) return "hidden_groups";
     return input.name ? topKey(input.name) : "";
   }
 
@@ -3757,10 +4796,12 @@
   // change what it saves.
   function captureIntent(tops) {
     var intent = { inputs: [], states: [], submitted: [] };
+    // hidden_groups is saved from the edits, not from the checkboxes.
+    if (tops.indexOf("hidden_groups") >= 0) intent.shown = Object.assign({}, shownEdits);
     Array.prototype.forEach.call($("settings").elements, function (input) {
       if (tops.indexOf(inputTop(input)) < 0) return;
       intent.inputs.push(input);
-      intent.states.push({ value: input.value, checked: input.checked, edit: input.settingsEdit || 0 });
+      intent.states.push({ value: input.value, checked: input.checked, valid: input.type !== "number" || input.checkValidity(), edit: input.settingsEdit || 0 });
     });
     return intent;
   }
@@ -3775,17 +4816,22 @@
     var base = rawConfig[top];
     var state = function (input) {
       var i = intent ? intent.inputs.indexOf(input) : -1;
-      return i >= 0 ? intent.states[i] : { value: input.value, checked: input.checked };
+      return i >= 0 ? intent.states[i] : { value: input.value, checked: input.checked, valid: input.type !== "number" || input.checkValidity() };
     };
-    if (top === "ignition" && !base) base = status.config && status.config.ignition;
+    // Without a saved object, start from the effective one, so a field whose
+    // text does not parse keeps the value the plugin uses.
+    if ((top === "ignition" || top === "reset_reminder_hours") && !base) base = status.config && status.config[top];
     if (base && typeof base === "object") patch[top] = JSON.parse(JSON.stringify(base));
+    // end_grace_minutes has no effect; a config of an older version can
+    // still hold it.
+    if (top === "ignition" && patch.ignition) delete patch.ignition.end_grace_minutes;
     Array.prototype.forEach.call($("settings").elements, function (input) {
       if (!input.name || topKey(input.name) !== top) return;
       var value, saved = state(input);
       var format = input.getAttribute("data-format");
       if (format) {
         // Text that does not parse keeps the saved value.
-        try { value = parseValue(format, saved.value); } catch (err) { return; }
+        try { value = parseValue(format, saved.value, input.name); } catch (err) { return; }
         if (value === null) {
           var parts = input.name.split(".");
           var parent = getPath(patch, parts.slice(0, -1).join("."));
@@ -3799,7 +4845,8 @@
         value = saved.value;
         if (intent) intent.inputs.forEach(function (peer) { if (peer !== input && peer.name === input.name) intent.submitted.push(peer); });
       } else if (input.type === "number") {
-        if (saved.value === "") return;
+        // An empty or invalid field keeps the saved value, and its draft.
+        if (saved.value === "" || !saved.valid) return;
         value = Number(saved.value);
       } else value = saved.value.trim();
       setPath(patch, input.name, value);
@@ -3816,6 +4863,21 @@
           }
         ).map(function (input) { return input.getAttribute("data-group"); });
       });
+    }
+    // hidden_groups is the saved list with the edits of shownEdits, as the
+    // intent took them; other hidden groups stay, and an empty list deletes
+    // the key. The saved list is read as the plugin reads it, so an edit
+    // removes an entry written with spaces or twice. The checkboxes are not
+    // read: one may have left the form, or been made again, meanwhile.
+    if (top === "hidden_groups") {
+      var hidden = hiddenList(base), edits = intent && intent.shown || shownEdits;
+      Object.keys(edits).forEach(function (id) {
+        var at = hidden.indexOf(id);
+        if (edits[id].shown) { if (at >= 0) hidden.splice(at, 1); }
+        else if (at < 0) hidden.push(id);
+      });
+      if (intent) intent.inputs.forEach(function (input) { if (input.hasAttribute && input.hasAttribute("data-shown-group")) intent.submitted.push(input); });
+      patch[top] = hidden.length ? hidden : null;
     }
     // Turning MCP on without a key also saves a new key, since the plugin
     // does not listen without one.
@@ -3854,6 +4916,7 @@
     if (kind) return input.closest(".account-setting").getAttribute("data-account") + ":" + kind;
     if (input.closest(".thresholds")) return "thresholds";
     if (input.hasAttribute("data-group")) return input.closest("[data-groups]").getAttribute("data-groups") + ":" + input.getAttribute("data-group");
+    if (input.hasAttribute("data-shown-group")) return "shown:" + input.getAttribute("data-shown-group");
     return input.name || input.id;
   }
 
@@ -3868,8 +4931,12 @@
     var service = input.getAttribute("data-service");
     if (service) return providerTitle(service) + " · " + translate(input.getAttribute("data-label") || "col_ignition_model", providerTitle(service));
     if (input.hasAttribute("data-group")) return providerTitle(input.closest("[data-groups]").getAttribute("data-groups")) + " · " + input.getAttribute("data-group");
+    if (input.hasAttribute("data-shown-group")) {
+      var shown = input.getAttribute("data-shown-group"), at = shown.indexOf("|");
+      return providerTitle(shown.slice(0, at)) + " · " + shown.slice(at + 1);
+    }
     var label = input.closest("label"), text = label && label.querySelector("span");
-    return text ? text.textContent : input.name || input.id;
+    return text ? text.textContent : input.getAttribute("aria-label") || input.name || input.id;
   }
 
   function saveEntry(host, input) {
@@ -3902,7 +4969,8 @@
   function saveText(text) {
     var keys = ["save_saved", "save_saving", "save_waiting", "save_applied", "save_unconfirmed",
       "save_applied_verified", "save_applied_unverified", "mcp_error", "weight_invalid",
-      "thresholds_order", "management_key_refused", "api_key_refused", "headers_invalid", "json_invalid"];
+      "thresholds_order", "management_key_refused", "api_key_refused", "headers_invalid", "json_invalid",
+      "hours_empty", "hours_too_many", "hours_invalid_5h", "hours_invalid_7d"];
     for (var i = 0; i < keys.length; i++) {
       var key = keys[i], languages = Object.keys(I18N);
       for (var j = 0; j < languages.length; j++) {
@@ -3926,9 +4994,12 @@
     failures.sort(function (a, b) { return b.failure.order - a.failure.order; });
     var failed = failures[0], state = failed ? "failed" : latest ? latest.state : "";
     var text = failed ? translate("save_field_failed", saveItemLabel(failed.input)) : latest ? saveText(latest.text) : "";
+    // Items can share a control, which stays marked while any of them failed.
+    var invalid = new Set();
+    failures.forEach(function (entry) { entry.controls.forEach(function (control) { invalid.add(control); }); });
     entries.forEach(function (entry) {
       entry.controls.forEach(function (control) {
-        if (entry.failure) control.setAttribute("aria-invalid", "true");
+        if (invalid.has(control)) control.setAttribute("aria-invalid", "true");
         else control.removeAttribute("aria-invalid");
       });
     });
@@ -4001,6 +5072,13 @@
     return values.every(isFinite) && values[0] >= values[1] && values[1] >= values[2];
   }
 
+  // The first threshold field the browser does not accept (min, max,
+  // step), else null.
+  function invalidThreshold() {
+    var form = $("settings");
+    return THRESHOLDS.map(function (name) { return form.elements[name]; }).filter(function (input) { return !input.checkValidity(); })[0] || null;
+  }
+
   // Each control owns an edit generation, including changes made while a
   // different control of the same top-level key is awaiting confirmation.
   function noteEdit(input) {
@@ -4008,10 +5086,29 @@
     controls.forEach(function (control) { control.settingsEdit = (control.settingsEdit || 0) + 1; });
   }
 
+  // A save of hidden_groups carries every edit of shownEdits, so once it is
+  // applied, an earlier failed save of another group's edit is done with:
+  // the failure of that group leaves the heading, also when its checkbox
+  // has left the form. An edit changed since the intent took it keeps its
+  // own state.
+  function settleShown(host, intent, input) {
+    if (!host || !host.saveEntries) return;
+    Object.keys(intent.shown).forEach(function (id) {
+      var entry = host.saveEntries.get("shown:" + id);
+      if (!entry || !entry.failure || entry.input === input || shownEdits[id] !== intent.shown[id]) return;
+      entry.owner = null;
+      updateSaveEntry(entry, "saved", translate("save_applied"));
+    });
+  }
+
   // Clear only drafts actually submitted by this save and unchanged since
   // its intent was captured. Independent failures remain owned by their item.
   function refillSaved(intent) {
     var keys = {}, any = false;
+    if (intent.shown) {
+      Object.keys(intent.shown).forEach(function (id) { if (shownEdits[id] === intent.shown[id]) delete shownEdits[id]; });
+      keys.hidden_groups = any = true;
+    }
     intent.submitted.forEach(function (input) {
       var saved = intent.states[intent.inputs.indexOf(input)];
       if (!saved || (input.settingsEdit || 0) !== saved.edit || input.hasAttribute("aria-invalid")) return;
@@ -4020,12 +5117,12 @@
       any = true;
     });
     if (any) fillSettings(keys);
-    if (keys.ignition) renderIgnitionOff();
+    if (keys.ignition) { renderIgnitionOff(); renderIgnitionSlots(); }
   }
 
   function saveField(event) {
     var input = event.target;
-    var top = input.hasAttribute("data-group") ? "providers" : input.name && topKey(input.name);
+    var top = inputTop(input);
     if (!top) return;
     var host = saveHost(input);
     var tops = [top];
@@ -4054,16 +5151,34 @@
         input.reportValidity();
         return;
       }
-      if (input.value === "") { fillInput(input, effectiveConfig()); return; }
+      if (input.value === "") {
+        // An emptied field shows the saved value again, which ends a
+        // failure of its item; that of the thresholds, which save
+        // together, once the other two hold saved values in order.
+        fillInput(input, effectiveConfig());
+        input.settingsDirty = false;
+        var entry = host && host.saveEntries && host.saveEntries.get(saveItemKey(input));
+        var others = THRESHOLDS.indexOf(top) < 0 || thresholdsInOrder() && !invalidThreshold() &&
+          THRESHOLDS.every(function (name) { return !$("settings").elements[name].settingsDirty; });
+        if (entry && entry.failure && others) {
+          entry.owner = null;
+          entry.failure = null;
+          entry.state = "";
+          renderSaveState(host);
+        }
+        return;
+      }
     }
     if (THRESHOLDS.indexOf(top) >= 0) {
+      var invalid = invalidThreshold();
+      if (invalid) { setSaveState(host, "failed", invalid.validationMessage, input); return; }
       if (!thresholdsInOrder()) { setSaveState(host, "failed", translate("thresholds_order"), input); return; }
       tops = THRESHOLDS;
     }
     var format = input.getAttribute("data-format");
     if (format) {
       try {
-        parseValue(format, input.value);
+        parseValue(format, input.value, input.name);
         input.setCustomValidity("");
       } catch (err) {
         input.setCustomValidity(err.message);
@@ -4073,6 +5188,7 @@
       }
     }
     if (input.name === "ignition.enabled") renderIgnitionOff();
+    if (top === "hidden_groups") shownEdits[input.getAttribute("data-shown-group")] = { shown: input.checked };
     var say = claimState(host, input);
     noteEdit(input);
     var intent = captureIntent(tops);
@@ -4090,9 +5206,13 @@
       });
       return patchConfig(patch).then(function (token) {
         // Once applied, the fields show the values the plugin uses.
-        showApplied(say, token, check, /^mcp_/.test(top)).then(function (applied) { if (applied) refillSaved(intent); });
-        return loadConfig();
-      }).catch(function (err) {
+        showApplied(say, token, check, /^mcp_/.test(top)).then(function (applied) {
+          if (!applied) return;
+          if (intent.shown) settleShown(host, intent, input);
+          refillSaved(intent);
+        });
+        return rereadConfig();
+      }, function (err) {
         say("failed", err.message);
       });
     });
@@ -4141,12 +5261,19 @@
   }
 
   // Writes a patch of the plugin config with a new token, and resolves to
-  // the token once CPA has saved it.
+  // the token once CPA has saved it. Before it resolves, rawConfig takes
+  // the patched keys, a null value deleting its key, so a field refilled
+  // after the save shows what was saved.
   function patchConfig(patch) {
     var token = newConfigToken(), body = {};
     Object.keys(patch).forEach(function (name) { body[name] = patch[name]; });
     body.config_token = token;
     return api("PATCH", CONFIG_API, body).then(function () {
+      Object.keys(patch).forEach(function (name) {
+        if (patch[name] === undefined || patch[name] === null) delete rawConfig[name];
+        else rawConfig[name] = patch[name];
+      });
+      if (pendingOrder) rawConfig.account_order = pendingOrder.slice();
       savedTokens.push(token);
       if (savedTokens.length > 200) savedTokens.shift();
       return token;
@@ -4191,7 +5318,7 @@
   function pollApplied() {
     if (applyTimer || !applyWaits.length) return;
     applyTimer = setTimeout(function () {
-      loadStatus(POLL_TIMEOUT).catch(function () {}).then(function () {
+      loadStatus(POLL_TIMEOUT, true).catch(function () {}).then(function () {
         applyTimer = null;
         checkApplied();
         pollApplied();
@@ -4406,8 +5533,8 @@
     saveQueue = saveQueue.then(function () {
       return patchConfig({ mcp_key: secret }).then(function (token) {
         showApplied(say, token, null, true);
-        return loadConfig();
-      }).catch(function (err) {
+        return rereadConfig();
+      }, function (err) {
         say("failed", err.message);
       });
     });
@@ -4434,12 +5561,33 @@
     });
   }
 
-  function loadConfig() {
-    return api("GET", CONFIG_API).then(function (data) {
-      rawConfig = data || {};
-      if (pendingOrder) rawConfig.account_order = pendingOrder.slice();
-      renderMcp();
+  // Resolves to the config read, which must be an object: an answer that
+  // is not, such as the page of a proxy, fails like a request.
+  function fetchConfig(timeout, signal) {
+    return api("GET", CONFIG_API, undefined, timeout, signal).then(function (data) {
+      if (Array.isArray(data)) throw new Error(translate("bad_response"));
+      return data;
     });
+  }
+
+  function useConfig(data) {
+    rawConfig = data;
+    if (pendingOrder) rawConfig.account_order = pendingOrder.slice();
+    renderMcp();
+  }
+
+  function loadConfig(timeout) {
+    return fetchConfig(timeout).then(function (data) {
+      useConfig(data);
+      return data;
+    });
+  }
+
+  // Reads the config again after a save. The save stands when this read
+  // fails: rawConfig already holds what was saved (see patchConfig), and
+  // the next read catches up.
+  function rereadConfig() {
+    return loadConfig().catch(function () {});
   }
 
   // Opening the page also checks for a newer release, after the first status
@@ -4447,40 +5595,170 @@
   // at most once a minute; failures stay silent like the periodic check.
   function checkUpdate() {
     api("POST", API + "/check-update", {}).then(function (data) {
-      if (data.status) { status = data.status; renderStatus(); }
+      if (data.status) useStatus(data.status);
     }).catch(function () {});
   }
 
   // ---- Startup ----
 
+  // The app shows once the status and a valid config have arrived and the
+  // chart state is restored (contentReady); until then a card says the page
+  // is loading or why it failed, with a button to try again. The card shows
+  // only after LOAD_CARD_DELAY, so a quick start does not flash it. Once a
+  // load has its answers, the page takes them (pagePrepared), and a request
+  // that asks for the management key afterwards reloads the page (askForKey).
+  var contentReady = false;
+  var pagePrepared = false;
+  // The load under way: {cancel, promise}; see loadPage.
+  var pageLoad = null;
+  var loadState = { state: "", message: "" };
+  var loadCardTimer = null;
+  var LOAD_TIMEOUT = 15000;
+  var LOAD_CARD_DELAY = 300;
+
+  function hideContent() {
+    contentReady = false;
+    $("app").hidden = true;
+  }
+
+  function showContent() {
+    contentReady = true;
+    setLoadState("");
+    $("app").hidden = false;
+  }
+
+  // state is "loading", "failed" with the reason in message, or "".
+  function setLoadState(state, message) {
+    loadState = { state: state, message: message || "" };
+    clearTimeout(loadCardTimer);
+    if (state === "loading" && $("load-section").hidden) loadCardTimer = setTimeout(renderLoadCard, LOAD_CARD_DELAY);
+    else renderLoadCard();
+  }
+
+  function renderLoadCard() {
+    $("load-section").hidden = !loadState.state;
+    $("load-text").textContent = loadState.state === "failed" ? translate("load_failed", loadState.message) : translate("loading");
+    $("load-retry").hidden = loadState.state !== "failed";
+  }
+
+  function keyAsked() { return !$("key-section").hidden; }
+
+  // Cancels the load under way; it then ends without changing the page.
+  function cancelLoad() {
+    if (pageLoad) pageLoad.cancel();
+    pageLoad = null;
+  }
+
+  // Starts with the key entered in this tab, or the one the Management
+  // Center remembers; without one, asks for it. A key a header cannot carry
+  // is asked for again at once, since the browser would fail its requests
+  // without a 401.
+  function begin() {
+    try { key = sessionStorage.getItem(KEY_STORE) || ""; } catch (err) {}
+    key = key || centerKey();
+    if (!key) askForKey("");
+    else if (!validKey(key)) askForKey(translate("key_invalid"));
+    else start();
+  }
+
   function start() {
     $("key-section").hidden = true;
-    $("app").hidden = false;
-    Promise.all([loadStatus(), loadConfig()]).then(function () {
-      checkUpdate();
-      // The status may have arrived before the config with the saved order.
-      sortAccounts();
-      renderAccounts();
-      fillSettings();
-      restoreChartFilters();
-      return loadHistory();
-    }).then(function (loaded) { if (loaded) prefetchHistory(); }).catch(function (err) {
-      if (err.message !== "unauthorized") toast(translate("load_failed", err.message));
-    });
+    loadPage();
     clearInterval(refreshTimer);
     refreshTimer = setInterval(function () {
-      if (document.hidden) return;
-      loadStatus().then(refreshHistory).catch(function () {});
+      if (document.hidden || keyAsked()) return;
+      if (!contentReady) loadPage();
+      else loadStatus().then(refreshHistory).catch(function () {});
     }, 30000);
   }
 
-  $("key-form").addEventListener("submit", function (e) {
+  // Reads the status and the config, restores the page state from them
+  // while the app is still hidden (preparePage), then shows the page
+  // (showPage). One load runs at a time: it holds pageLoad until it ends.
+  // Each request gives up after LOAD_TIMEOUT, and the first failure cancels
+  // the other. A load that asks for the management key before it has its
+  // answers is cancelled (cancelLoad) and ends without changing the page.
+  // Resolves to whether the page was shown.
+  function loadPage() {
+    if (pageLoad) return pageLoad.promise;
+    var abort = window.AbortController ? new AbortController() : null;
+    var round = { failure: null, answers: [] };
+    var current = function () { return pageLoad === round; };
+    round.cancel = function () { if (abort) abort.abort(); };
+    pageLoad = round;
+    setLoadState("loading");
+    var request = function (read, at) {
+      return read(LOAD_TIMEOUT, abort ? abort.signal : undefined).then(function (data) {
+        round.answers[at] = data;
+      }, function (err) {
+        if (round.failure) return;
+        round.failure = err;
+        round.cancel();
+      });
+    };
+    round.promise = Promise.all([request(fetchStatus, 0), request(fetchConfig, 1)]).then(function () {
+      if (!current()) return false;
+      if (round.failure) {
+        pageLoad = null;
+        setLoadState("failed", round.failure.message);
+        return false;
+      }
+      return preparePage(round.answers[0], round.answers[1]).then(function () {
+        if (!current()) return false;
+        pageLoad = null;
+        showPage();
+        return true;
+      });
+    });
+    return round.promise;
+  }
+
+  // Takes the status and the config cfg of a load and restores the chart
+  // state while the app is hidden, with the history of a saved window it may
+  // need, before the first chart and before anything can be clicked.
+  // Resolves once the chart state is restored.
+  function preparePage(data, cfg) {
+    pagePrepared = true;
+    useStatus(data);
+    useConfig(cfg);
+    return Promise.resolve(restoreChartState());
+  }
+
+  // Shows the page, then loads the chosen chart.
+  function showPage() {
+    checkUpdate();
+    // Shown before drawing, since the chart measures its width; nothing
+    // is painted before the drawing below.
+    showContent();
+    renderStatus();
+    fillSettings();
+    loadHistory().then(function (loaded) {
+      if (loaded) prefetchHistory();
+    });
+  }
+
+  // The key is kept for this tab and the page loads anew with it. Without
+  // sessionStorage the page loads with the key, which lasts until the page
+  // reloads: the key form shows only on a page that has taken nothing (see
+  // askForKey). A key a header cannot carry is not taken.
+  function submitKey(e) {
     e.preventDefault();
-    key = $("key-input").value.trim();
-    if (!key) return;
-    sessionStorage.setItem(KEY_STORE, key);
+    var entered = $("key-input").value.trim();
+    if (!entered) return;
+    if (!validKey(entered)) {
+      $("key-error").hidden = false;
+      $("key-error").textContent = translate("key_format");
+      return;
+    }
+    try {
+      sessionStorage.setItem(KEY_STORE, entered);
+      location.reload();
+      return;
+    } catch (err) {}
+    key = entered;
     start();
-  });
+  }
+  $("key-form").addEventListener("submit", submitKey);
   $("refresh-all").addEventListener("click", function (e) {
     runAction(e.currentTarget, API + "/refresh", {}, translate("refreshed_all"));
   });
@@ -4506,7 +5784,7 @@
       return api("POST", API + "/test-notify", {});
     }).then(function (data) {
       if (!data) return;
-      if (data.status) { status = data.status; renderStatus(); }
+      if (data.status) useStatus(data.status);
       renderTestResults(data.results);
       if (data.ok) toast(translate("test_sent"));
       else if (!data.results) toast(translate("failed", data.error));
@@ -4529,6 +5807,7 @@
     var host = accountField ? accountFieldHost(e.target) : top ? saveHost(e.target) : null;
     if (host) editSaveState(host, e.target);
     if (e.target.name === "mcp_listen") renderMcp();
+    if (e.target.name === "ignition.start_hour" || e.target.name === "ignition.end_hour") renderIgnitionSlots();
   });
   $("mask-toggle").addEventListener("click", toggleMask);
   $("mcp-key-new").addEventListener("click", generateMcpKey);
@@ -4560,6 +5839,7 @@
   });
   $("settings").elements["remember_chart_filters"].addEventListener("change", function (e) { changeChartSwitch(e.target); });
   $("settings").elements["remember_chart_expanded"].addEventListener("change", function (e) { changeChartSwitch(e.target); });
+  $("load-retry").addEventListener("click", function () { loadPage(); });
   $("settings").addEventListener("submit", function (e) { e.preventDefault(); });
   // Enter commits a text or number field; leaving it fires the change that saves it.
   $("settings").addEventListener("keydown", function (e) {
@@ -4572,7 +5852,7 @@
   $("events-5h").addEventListener("change", function (e) {
     showFiveHourResets = e.target.checked;
     try { localStorage.setItem(EVENTS_STORE, showFiveHourResets ? "1" : "0"); } catch (err) {}
-    if (status) renderEvents();
+    if (status && contentReady) renderEvents();
   });
   // bounce is set when the user picks the value, so the thumb slides there.
   function pressSegment(id, value, bounce) {
@@ -4653,6 +5933,5 @@
   var storedView = "quota";
   try { storedView = localStorage.getItem(VIEW_STORE) || "quota"; } catch (err) {}
   showView(storedView);
-  key = sessionStorage.getItem(KEY_STORE) || centerKey();
-  if (key) start(); else askForKey("");
+  begin();
 })();

@@ -33,6 +33,8 @@ type fakeHost struct {
 	execute  func(req pluginapi.HostModelExecutionRequest) (pluginapi.HostModelExecutionResponse, error)
 	requests []pluginapi.HTTPRequest
 	executed []pluginapi.HostModelExecutionRequest
+	// models answers GET /v1/models of CPA instead of the standard list.
+	models func(w http.ResponseWriter)
 }
 
 func (f *fakeHost) AuthList() ([]pluginapi.HostAuthFileEntry, error) { return f.auths, nil }
@@ -104,6 +106,10 @@ func newTestEngine(t *testing.T, h *fakeHost, c *clock) (*Engine, *fakeSender) {
 func newTestEngineIn(t *testing.T, h *fakeHost, c *clock, dir string) (*Engine, *fakeSender) {
 	t.Helper()
 	models := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.models != nil {
+			h.models(w)
+			return
+		}
 		w.Write([]byte(`{"data":[{"id":"gpt-6-luna"},{"id":"claude-haiku-4-5-20251001"},{"id":"claude-3-5-haiku-20241022"},{"id":"claude-sonnet-4-6"},{"id":"gemini-3.8-flash-high"}]}`))
 	}))
 	t.Cleanup(models.Close)
@@ -112,6 +118,10 @@ func newTestEngineIn(t *testing.T, h *fakeHost, c *clock, dir string) (*Engine, 
 	cfg.ModelsAPIKey = "k"
 	cfg.DataDir = dir
 	cfg.Timezone = "Asia/Shanghai"
+	// A slot ignites at the slot plus grace_seconds (ignite.Schedule.Due);
+	// most tests run the engine at the slot itself. A test of the grace
+	// sets it.
+	cfg.Ignition.GraceSeconds = 0
 	e := New(Options{Host: h, Version: "test", Now: c.now})
 	e.Configure(cfg, nil)
 	if err := e.openStores(cfg); err != nil {
@@ -159,7 +169,7 @@ func standardHost(c *clock) *fakeHost {
 }
 
 func TestPollBuildsAccountsWithSuffixes(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := standardHost(c)
 	e, _ := newTestEngine(t, h, c)
 	e.poll(context.Background(), e.config(), c.t, "", false)
@@ -187,7 +197,7 @@ func TestPollBuildsAccountsWithSuffixes(t *testing.T) {
 }
 
 func TestNotesNameAccounts(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := standardHost(c)
 	e, _ := newTestEngine(t, h, c)
 	h.auths = []pluginapi.HostAuthFileEntry{
@@ -224,7 +234,7 @@ func TestNotesNameAccounts(t *testing.T) {
 }
 
 func TestStatusOrdersGroupsLikeThePage(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := standardHost(c)
 	base := h.http
 	h.http = func(req pluginapi.HTTPRequest) pluginapi.HTTPResponse {
@@ -247,7 +257,7 @@ func TestStatusOrdersGroupsLikeThePage(t *testing.T) {
 }
 
 func TestPassiveDataSkipsActiveQueryNearTheSlot(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := standardHost(c)
 	e, _ := newTestEngine(t, h, c)
 	ctx := context.Background()
@@ -312,7 +322,7 @@ func claudeIgnitionHost(c *clock, failFirst error) *fakeHost {
 }
 
 func TestIgnitionIsConfirmedFromResponseHeaders(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := claudeIgnitionHost(c, nil)
 	e, _ := newTestEngine(t, h, c)
 	ctx := context.Background()
@@ -344,14 +354,14 @@ func TestIgnitionIsConfirmedFromResponseHeaders(t *testing.T) {
 	}
 	e.refreshTargets(cfg)
 	for _, target := range e.Status().Targets {
-		if target.Key == "claude:3:claude:main" && !target.NextDue.Equal(c.t.Add(5*time.Hour+3*time.Second).UTC()) {
+		if target.Key == "claude:3:claude:main" && !target.NextDue.Equal(c.t.Add(5*time.Hour).UTC()) {
 			t.Fatalf("next due %v", target.NextDue)
 		}
 	}
 }
 
 func TestIgnitionTriesNextModelWhenCredentialRejectsOne(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := claudeIgnitionHost(c, &host.Error{Code: "host_call_failed", Message: "auth_not_found: no auth available", Status: 503})
 	e, _ := newTestEngine(t, h, c)
 	ctx := context.Background()
@@ -369,7 +379,7 @@ func TestIgnitionTriesNextModelWhenCredentialRejectsOne(t *testing.T) {
 }
 
 func TestIgnitionUsesNewestModelOverLastSuccessfulOne(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := claudeIgnitionHost(c, nil)
 	e, _ := newTestEngine(t, h, c)
 	ctx := context.Background()
@@ -388,7 +398,7 @@ func TestIgnitionUsesNewestModelOverLastSuccessfulOne(t *testing.T) {
 }
 
 func TestIgnitionFallsBackWhenProviderRefusesNewestModel(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	refused := &host.Error{Code: "model_execution_failed", Message: `{"type":"error","error":{"type":"not_found_error","message":"model: claude-haiku-4-5-20251001"}}`, Status: 404}
 	h := claudeIgnitionHost(c, refused)
 	e, _ := newTestEngine(t, h, c)
@@ -420,18 +430,20 @@ func TestIgnitionFallsBackWhenProviderRefusesNewestModel(t *testing.T) {
 			target = candidate
 		}
 	}
-	c.add(23 * time.Hour)
-	if model, _, err := e.execute(ctx, cfg, target); err != nil || model != "claude-3-5-haiku-20241022" || len(h.executed) != 3 {
+	// Automatic requests go out only at ignition times: 07:00 and 12:00
+	// the next day.
+	c.add(19 * time.Hour)
+	if model, _, err := e.execute(ctx, cfg, target, false); err != nil || model != "claude-3-5-haiku-20241022" || len(h.executed) != 3 {
 		t.Fatalf("a refused model is skipped for a day: %s %v %+v", model, err, h.executed)
 	}
-	c.add(time.Hour)
-	if model, _, err := e.execute(ctx, cfg, target); err != nil || model != "claude-haiku-4-5-20251001" {
+	c.add(5 * time.Hour)
+	if model, _, err := e.execute(ctx, cfg, target, false); err != nil || model != "claude-haiku-4-5-20251001" {
 		t.Fatalf("a refused model is tried again after a day: %s %v", model, err)
 	}
 }
 
 func TestIgnitionFallsBackOnlyOnceForRefusedModels(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := claudeIgnitionHost(c, nil)
 	h.execute = func(pluginapi.HostModelExecutionRequest) (pluginapi.HostModelExecutionResponse, error) {
 		return pluginapi.HostModelExecutionResponse{StatusCode: 400, Body: []byte(`{"type":"error","error":{"type":"invalid_request_error"}}`)}, nil
@@ -461,7 +473,7 @@ func TestIgnitionFallsBackOnlyOnceForRefusedModels(t *testing.T) {
 }
 
 func TestStatusShowsNextAutomaticModels(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := claudeIgnitionHost(c, nil)
 	e, _ := newTestEngine(t, h, c)
 	ctx := context.Background()
@@ -491,7 +503,7 @@ func TestStatusReportsNewerRelease(t *testing.T) {
 	release.LatestURL = server.URL
 	t.Cleanup(func() { release.LatestURL = old })
 
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	e, _ := newTestEngine(t, standardHost(c), c)
 	e.version = "0.4.0"
 	ctx := context.Background()
@@ -535,7 +547,7 @@ func TestCheckReleaseOnOpen(t *testing.T) {
 	release.LatestURL = server.URL
 	t.Cleanup(func() { release.LatestURL = old })
 
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	e, _ := newTestEngine(t, standardHost(c), c)
 	e.version = "0.4.0"
 	e.running = false
@@ -593,7 +605,7 @@ func TestCheckReleaseOnOpen(t *testing.T) {
 }
 
 func TestModelListIsReadAfterStartAndKeyChange(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := standardHost(c)
 	e, _ := newTestEngine(t, h, c)
 	reads := 0
@@ -650,7 +662,7 @@ func TestModelListIsReadAfterStartAndKeyChange(t *testing.T) {
 }
 
 func TestHardIgnitionFailurePausesAndNotifiesOnce(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := claudeIgnitionHost(c, nil)
 	h.execute = func(pluginapi.HostModelExecutionRequest) (pluginapi.HostModelExecutionResponse, error) {
 		return pluginapi.HostModelExecutionResponse{}, &host.Error{Code: "host_call_failed", Message: "conflict", Status: 409}
@@ -678,7 +690,7 @@ func TestHardIgnitionFailurePausesAndNotifiesOnce(t *testing.T) {
 }
 
 func TestHistoryRecordsActiveAndPassiveSamples(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := standardHost(c)
 	e, _ := newTestEngine(t, h, c)
 	ctx := context.Background()
@@ -713,7 +725,7 @@ func TestHistoryRecordsActiveAndPassiveSamples(t *testing.T) {
 }
 
 func TestHistoryFiltersWindowKindAndBucketsLongSpans(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := standardHost(c)
 	e, _ := newTestEngine(t, h, c)
 	ctx := context.Background()
@@ -766,6 +778,7 @@ func TestHistoryFiltersWindowKindAndBucketsLongSpans(t *testing.T) {
 func TestHistoryStartsWithTheLastSampleBeforeTheSpan(t *testing.T) {
 	c := &clock{t: time.Date(2026, 10, 4, 10, 7, 0, 0, shanghai)}
 	e, _ := newTestEngine(t, standardHost(c), c)
+	knowGroups(e, "a", "b", "c")
 	sample := func(group string, at time.Time, remaining float64) store.Record {
 		return store.Record{Kind: "s", Time: at.Unix(), Group: group, Window: "five-hour", Remaining: remaining, Source: "active"}
 	}
@@ -826,7 +839,7 @@ func TestHistoryBucketKeepsAbout800Points(t *testing.T) {
 }
 
 func TestLanguageReportedByThePageIsUsedForNotifications(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := claudeIgnitionHost(c, nil)
 	h.execute = func(pluginapi.HostModelExecutionRequest) (pluginapi.HostModelExecutionResponse, error) {
 		return pluginapi.HostModelExecutionResponse{}, &host.Error{Code: "host_call_failed", Message: "conflict", Status: 409}
@@ -861,7 +874,7 @@ func TestLanguageReportedByThePageIsUsedForNotifications(t *testing.T) {
 }
 
 func TestQueriesAroundResetRunOncePerReset(t *testing.T) {
-	start := time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)
+	start := time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)
 	c := &clock{t: start}
 	// The host's reset times follow a separate clock, so they stay fixed.
 	h := standardHost(&clock{t: start})
@@ -935,7 +948,7 @@ func TestQueriesAroundResetRunOncePerReset(t *testing.T) {
 }
 
 func TestPassiveRelativeResetCountsFromTheRequest(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := standardHost(c)
 	e, _ := newTestEngine(t, h, c)
 	ctx := context.Background()
@@ -962,7 +975,7 @@ func TestPassiveRelativeResetCountsFromTheRequest(t *testing.T) {
 }
 
 func TestOlderPassiveReadingDoesNotRepeatAlert(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := standardHost(c)
 	e, sender := newTestEngine(t, h, c)
 	ctx := context.Background()
@@ -1007,7 +1020,7 @@ func TestOlderPassiveReadingDoesNotRepeatAlert(t *testing.T) {
 }
 
 func TestStatusListsProvidersForTheSettings(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	e, _ := newTestEngine(t, standardHost(c), c)
 	status := e.Status()
 	var ids []string
@@ -1030,7 +1043,7 @@ func TestStatusListsProvidersForTheSettings(t *testing.T) {
 }
 
 func TestPassiveDataDoesNotAddWindowsTheUsageAPIOmits(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := standardHost(c)
 	base := h.http
 	// A ChatGPT Pro account: the usage API reports only a weekly window.
@@ -1094,7 +1107,7 @@ func grokHost(c *clock) *fakeHost {
 }
 
 func TestGrokIsMonitoredButNeverIgnited(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := grokHost(c)
 	e, _ := newTestEngine(t, h, c)
 	cfg := e.config()
@@ -1124,7 +1137,7 @@ func TestGrokIsMonitoredButNeverIgnited(t *testing.T) {
 }
 
 func TestKimiAliasIsMonitoredButNeverIgnited(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	h := &fakeHost{
 		auths: []pluginapi.HostAuthFileEntry{{ID: "kimi-a.json", AuthIndex: "7", Name: "kimi-a.json", Provider: "kimi-ai", Email: "k@example.com"}},
 		files: map[string]string{"7": `{"access_token":"t7","type":"kimi-ai"}`},

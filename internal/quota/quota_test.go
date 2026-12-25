@@ -1,8 +1,11 @@
 package quota
 
 import (
+	"math"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestParseTime(t *testing.T) {
@@ -48,5 +51,27 @@ func TestKindPrefersThePeriod(t *testing.T) {
 	}
 	if _, _, ok := Standard(24 * time.Hour); ok {
 		t.Error("a day is not a standard window")
+	}
+}
+
+// Numbers that are not finite, or far outside the years a reset can fall
+// in, are no time: JSON could not encode them.
+func TestParseTimeRejectsOutOfRange(t *testing.T) {
+	for _, v := range []any{"NaN", "Inf", "1e20", math.NaN(), math.Inf(1), float64(1e300), "1e15", "0001-01-02T00:00:00Z", "1969-12-31T00:00:00Z"} {
+		if got := ParseTime(v); !got.IsZero() {
+			t.Errorf("ParseTime(%v) = %v", v, got)
+		}
+	}
+	if got := ParseTime("9999-12-31T00:00:00Z"); got.IsZero() {
+		t.Error("year 9999 rejected")
+	}
+}
+
+// The error text cut at errorTextLength ends on a whole character.
+func TestHTTPErrorCutsWholeCharacters(t *testing.T) {
+	body := strings.Repeat("a", errorTextLength-1) + "账号已停用"
+	text := (&HTTPError{Status: 403, Body: body}).Error()
+	if !utf8.ValidString(text) || !strings.HasSuffix(text, strings.Repeat("a", 10)) {
+		t.Fatalf("%q", text[len(text)-12:])
 	}
 }

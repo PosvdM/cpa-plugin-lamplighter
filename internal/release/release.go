@@ -37,9 +37,12 @@ func Latest(ctx context.Context, client *http.Client, userAgent string) (Release
 		return Release{}, err
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
 		return Release{}, fmt.Errorf("GitHub HTTP %d", resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return Release{}, fmt.Errorf("读取 GitHub 的响应失败: %w", err)
 	}
 	var payload struct {
 		TagName string `json:"tag_name"`

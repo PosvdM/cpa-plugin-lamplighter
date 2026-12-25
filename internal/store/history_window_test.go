@@ -35,7 +35,7 @@ func TestHistoryWindowBoundsOutsideRangeMemory(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		result, err := h.QueryWindow(context.Background(), from, now)
+		result, err := h.QueryWindow(context.Background(), from, now, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +72,7 @@ func TestHistoryWindowDoesNotNeedTemporaryDirectory(t *testing.T) {
 	t.Setenv("TMP", blocked)
 	t.Setenv("TEMP", blocked)
 	t.Setenv("TMPDIR", blocked)
-	result, err := h.QueryWindow(context.Background(), now.Add(-time.Hour), now)
+	result, err := h.QueryWindow(context.Background(), now.Add(-time.Hour), now, nil)
 	if err != nil || result.Before["g|w"].Remaining != 88 {
 		t.Fatalf("query depended on a temporary directory or lost same-time predecessor: %+v %v", result, err)
 	}
@@ -105,11 +105,11 @@ func TestHistoryWindowCancellationDuringScan(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	watched := &cancelWindowContext{Context: ctx, cancel: cancel}
-	result, err := h.QueryWindow(watched, now.Add(-time.Hour), now)
+	result, err := h.QueryWindow(watched, now.Add(-time.Hour), now, nil)
 	if !errors.Is(err, context.Canceled) || watched.checks < 100 || len(result.Before) != 0 || len(result.Records) != 0 {
 		t.Fatalf("cancel result=%+v err=%v checks=%d", result, err, watched.checks)
 	}
-	if _, err := h.QueryWindow(ctx, now.Add(-time.Hour), now); !errors.Is(err, context.Canceled) {
+	if _, err := h.QueryWindow(ctx, now.Add(-time.Hour), now, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal("pre-canceled query was accepted")
 	}
 }

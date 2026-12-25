@@ -220,12 +220,44 @@ func localOrigin(origin string) bool {
 		return false
 	}
 	host := u.Hostname()
-	if host == "localhost" {
+	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
 }
+
+// bearer reports whether r carries "Authorization: Bearer <key>"; the
+// scheme is case-insensitive (RFC 9110 section 11.1), the key is not. Both
+// keys are hashed before the constant-time comparison, so neither the
+// length nor a prefix of the key leaks.
+func bearer(r *http.Request, key string) bool {
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	expected := sha256.Sum256([]byte(key))
+	actual := sha256.Sum256([]byte(token))
+	return key != "" && strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare(expected[:], actual[:]) == 1
+}
+
+// acceptsJSON reports whether the Accept lines of r, all of them and in
+// any case, allow a JSON answer: application/json, application/* or */*.
+// No Accept header allows any answer.
+func acceptsJSON(r *http.Request) bool {
+	values := r.Header.Values("Accept")
+	if len(values) == 0 {
+		return true
+	}
+	for _, value := range values {
+		for _, item := range strings.Split(value, ",") {
+			media, _, _ := strings.Cut(item, ";")
+			switch strings.ToLower(strings.TrimSpace(media)) {
+			case "application/json", "application/*", "*/*":
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	if s.stopped {
@@ -257,9 +289,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	expected := sha256.Sum256([]byte("Bearer " + key))
-	actual := sha256.Sum256([]byte(r.Header.Get("Authorization")))
-	if key == "" || subtle.ConstantTimeCompare(expected[:], actual[:]) != 1 {
+	if !bearer(r, key) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		w.WriteHeader(401)
 		return
@@ -279,8 +309,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(415)
 		return
 	}
-	accept := r.Header.Get("Accept")
-	if accept != "" && !strings.Contains(accept, "application/json") && !strings.Contains(accept, "*/*") {
+	if !acceptsJSON(r) {
 		w.WriteHeader(406)
 		return
 	}
@@ -492,7 +521,7 @@ func validateArguments(name string, args map[string]string) error {
 }
 func toolDefinitions() []any {
 	descriptions := map[string]string{
-		"list_quotas":       "Read current quota windows grouped by provider and quota pool, weighted remaining totals and earliest account exhaustion. Per-account fields include remaining percent, reset/start state, percentage points consumed per hour, estimated exhaustion and pre-reset risk, seven-day even-pace budget, freshness/source/error/credential state (credential_invalid, account_suspended), next ignition, plan and weight. Time objects contain ISO 8601 with timezone and relative time. Null means unknown. Forecasts are estimates. Model filtering returns conservative candidate pools with certain=false because CPA aliases, affinity and live credential selection are unavailable to this plugin. Accounts use the first note line with embedded emails masked, else *** plus the email user name's last two characters (or all characters if shorter; e.g. ***rk), else account-number. Duplicate labels receive unique #n suffixes; full emails are never returned.",
+		"list_quotas":       "Read current quota windows grouped by provider and quota pool, weighted remaining totals and earliest account exhaustion. Per-account fields include remaining percent, reset/start state, percentage points consumed per hour, estimated exhaustion and pre-reset risk, seven-day even-pace budget, freshness/source/error/credential state (credential_invalid, account_suspended), next ignition, plan and weight. Time objects contain ISO 8601 with timezone and relative time. Null means unknown. Forecasts are estimates. When the quota history cannot be read, history_unavailable=true: current quota figures are returned as usual, and the forecasts that need the history (rates and exhaustion estimates other than seven-day ones) are null. Model filtering returns conservative candidate pools with certain=false because CPA aliases, affinity and live credential selection are unavailable to this plugin. Accounts use the first note line with embedded emails masked, else *** plus the email user name's last two characters (or all characters if shorter; e.g. ***rk), else account-number. Duplicate labels receive unique #n suffixes; full emails are never returned.",
 		"get_quota_history": "Read downsampled quota history, including retired windows. At most 2000 points total and 200 per series. provider is a provider ID; account is an exact account label or email. window accepts 5h, 7d or a window ID. range accepts 1h, 3h, 6h, 12h, 24h, 26h, 4d, 8d, 15d, 1mo, 36d (default 24h). Each point has timestamp, relative time, remaining percent and active/passive source.",
 		"refresh_quotas":    "Request an active quota refresh for all accounts or one exact account label or email. Requires a running engine, but does not wait for its first full poll. A non-running engine returns ready=false, state=starting and retry_after_seconds=30; a disabled plugin returns state=disabled. These responses do not consume the refresh limit. Running-engine attempts are globally limited to once per 60 seconds, including refresh failures. Ambiguous account filters are rejected. Returns retry_after_seconds when throttled. Wait is bounded to 180 seconds; timeout does not imply upstream work was canceled. Read list_quotas afterward for per-account freshness and errors.",
 		"get_quota_events":  "Read recent quota reset, exhaustion, ignition success/failure and credential problem events, newest first. credential_invalid events carry reason auth, suspended or rate_limited and source ignite or query; credential events of an account without quota groups yet have an empty group. since is an RFC3339 timestamp with timezone; limit is an integer, 1-100 (default 50). In-memory retention is at most 200 events of all kinds. Account filters elsewhere use exact account labels or email, never credential paths.",
