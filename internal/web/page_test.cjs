@@ -4549,3 +4549,11 @@ test("history requests give up after HISTORY_TIMEOUT, so a request that hangs do
   ctx.fetchHistory("7d", "1mo", true, 15000);
   assert.deepEqual(timeouts, [30000, 15000]);
 });
+
+test("a target that skips ignition times for its used-up 5-hour quota says so before its failures", () => {
+  const ctx = context(["targetStatus"], { translate: (key, value) => value === undefined ? key : key + ": " + value,
+    parseTime: (v) => (v ? new Date(v) : null), fmtDateTime: (d) => d.toISOString() });
+  assert.deepEqual(plain(ctx.targetStatus({ blocked_window: "5h", blocked_until: "2026-12-01T05:30:00Z", next_due: "2026-12-01T09:00:00Z",
+    consecutive_failures: 1, circuit_until: "2026-12-01T09:00:00Z" })),
+  { kind: "muted", text: "blocked_5h", title: "blocked_until: 2026-12-01T05:30:00.000Z" });
+});

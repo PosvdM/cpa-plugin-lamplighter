@@ -451,3 +451,153 @@ func TestCodexResetWithinTheToleranceIsIgnitedAfterIt(t *testing.T) {
 		t.Fatalf("probes %+v", due)
 	}
 }
+
+// A slot sends nothing to a target whose 5-hour window is used up and
+// resets after the slot: no request, failure or notification. The target
+// table names the window and the next slot, and the slot after the reset
+// ignites.
+func TestUsedUpFiveHourWindowSkipsTheSlot(t *testing.T) {
+	ctx := context.Background()
+	at := func(hour, minute, second int) time.Time {
+		return time.Date(2026, 12, 1, hour, minute, second, 0, shanghai)
+	}
+	c := &clock{t: at(11, 55, 0)}
+	e, h := newClaudeEngine(t, c, at(13, 30, 0), 0)
+	sender := &fakeSender{}
+	e.alerts.Sender = sender
+	cfg := e.config()
+	e.poll(ctx, cfg, c.t, "", false)
+	sender.sent = nil
+	for _, now := range []time.Time{at(11, 55, 0), at(12, 0, 0), at(12, 5, 0), at(12, 10, 0)} {
+		c.t = now
+		e.performDue(ctx, cfg)
+		if due := claudeNextDue(t, e); !due.Equal(at(17, 0, 0)) {
+			t.Fatalf("%v: next due %v", now, due.In(shanghai))
+		}
+		if wake := e.nextDue(cfg); !wake.Equal(at(17, 0, 0)) {
+			t.Fatalf("%v: wake %v", now, wake.In(shanghai))
+		}
+	}
+	if len(h.executed) != 0 || len(sender.sent) != 0 {
+		t.Fatalf("sent %+v, notified %+v", h.executed, sender.sent)
+	}
+	if ts := e.state.Target("claude:3:claude:main"); ts.ConsecutiveFailures != 0 || ts.RetryAtEpoch != 0 || ts.LastAttemptEpoch != 0 {
+		t.Fatalf("a skipped slot is no attempt: %+v", ts)
+	}
+	c.t = at(12, 5, 0)
+	e.refreshTargets(cfg)
+	if view, _ := statusTarget(e, "claude:3:claude:main"); view.BlockedWindow != "5h" || !view.BlockedUntil.Equal(at(13, 30, 0)) {
+		t.Fatalf("target %+v", view)
+	}
+
+	// After the reset nothing holds the next slot back.
+	c.t = at(13, 31, 0)
+	setClaudeWindow(h, time.Time{}, 100)
+	e.poll(ctx, cfg, c.t, "", false)
+	e.refreshTargets(cfg)
+	if view, _ := statusTarget(e, "claude:3:claude:main"); view.BlockedWindow != "" || !view.NextDue.Equal(at(17, 0, 0)) {
+		t.Fatalf("target after the reset %+v", view)
+	}
+	c.t = at(17, 0, 0)
+	e.performDue(ctx, cfg)
+	if len(h.executed) != 1 {
+		t.Fatalf("at 17:00: %+v", h.executed)
+	}
+}
+
+// A manual ignition is sent whatever the window has left.
+func TestManualIgnitionIgnoresAUsedUpWindow(t *testing.T) {
+	c := &clock{t: time.Date(2026, 12, 1, 12, 0, 0, 0, shanghai)}
+	e, h := newClaudeEngine(t, c, c.t.Add(90*time.Minute), 0)
+	ctx := context.Background()
+	cfg := e.config()
+	e.poll(ctx, cfg, c.t, "", false)
+	_ = e.igniteTarget(ctx, cfg, claudeTarget(t, e), true)
+	if len(h.executed) != 1 {
+		t.Fatalf("manual ignition: %+v", h.executed)
+	}
+}
+
+// Only a used-up window with a reset that a 5-hour window can have holds
+// the slot back: one with quota left, an unknown reset or one too far ahead
+// is ignited, and a reset within the slot is waited for.
+func TestSlotIsSkippedOnlyForAKnownReset(t *testing.T) {
+	ctx := context.Background()
+	at := func(hour, minute, second int) time.Time {
+		return time.Date(2026, 12, 1, hour, minute, second, 0, shanghai)
+	}
+	for _, tc := range []struct {
+		name      string
+		reset     time.Time
+		remaining float64
+		want      time.Time
+	}{
+		{"quota left", at(13, 30, 0), 1, at(12, 0, 0)},
+		{"reset unknown", time.Time{}, 0, at(12, 0, 0)},
+		{"reset too far ahead", at(23, 0, 0), 0, at(12, 0, 0)},
+		{"reset within the slot", at(12, 6, 0), 0, at(12, 6, 0)},
+	} {
+		c := &clock{t: at(12, 0, 0)}
+		e, h := newClaudeEngine(t, c, tc.reset, tc.remaining)
+		cfg := e.config()
+		e.poll(ctx, cfg, c.t, "", false)
+		if due := claudeNextDue(t, e); !due.Equal(tc.want) {
+			t.Errorf("%s: next due %v", tc.name, due.In(shanghai))
+		}
+		if view, _ := statusTarget(e, "claude:3:claude:main"); view.BlockedWindow != "" {
+			t.Errorf("%s: blocked by %s", tc.name, view.BlockedWindow)
+		}
+		e.performDue(ctx, cfg)
+		if sent := len(h.executed) == 1; sent != tc.want.Equal(c.t) {
+			t.Errorf("%s: sent %+v", tc.name, h.executed)
+		}
+	}
+}
+
+// A reading applied after the round chose the target, as while the model
+// list is read, stops the request: the window is used up by then.
+func TestUsedUpWindowStopsARequestNotSentYet(t *testing.T) {
+	c := &clock{t: time.Date(2026, 12, 1, 12, 0, 0, 0, shanghai)}
+	e, h := newClaudeEngine(t, c, c.t.Add(90*time.Minute), 5)
+	ctx := context.Background()
+	cfg := e.config()
+	e.poll(ctx, cfg, c.t, "", false)
+	chosen := claudeTarget(t, e)
+	if !e.mayIgnite(chosen) {
+		t.Fatal("not admitted with quota left")
+	}
+	c.add(time.Second)
+	setClaudeWindow(h, c.t.Add(90*time.Minute), 0)
+	e.poll(ctx, cfg, c.t, "", false)
+	if err := e.igniteTarget(ctx, cfg, chosen, false); !errors.Is(err, errIgnitionWithdrawn) || errors.Is(err, errSlotClosed) {
+		t.Fatalf("error %v", err)
+	}
+	if len(h.executed) != 0 {
+		t.Fatalf("sent %+v", h.executed)
+	}
+	if ts := e.state.Target("claude:3:claude:main"); ts.ConsecutiveFailures != 0 {
+		t.Fatalf("a request not sent is no failure: %+v", ts)
+	}
+}
+
+// The target names the used-up window for as long as it skips the slot,
+// also once the slot is closed, minutes before a reset at its end.
+func TestSkippedSlotNamesTheWindowUntilTheReset(t *testing.T) {
+	at := func(hour, minute, second int) time.Time {
+		return time.Date(2026, 12, 1, hour, minute, second, 0, shanghai)
+	}
+	c := &clock{t: at(11, 55, 0)}
+	e, _ := newClaudeEngine(t, c, at(12, 9, 30), 0)
+	e.poll(context.Background(), e.config(), c.t, "", false)
+	for _, now := range []time.Time{at(11, 55, 0), at(12, 1, 0), at(12, 9, 20)} {
+		c.t = now
+		e.refreshTargets(e.config())
+		view, _ := statusTarget(e, "claude:3:claude:main")
+		if view.BlockedWindow != "5h" || !view.BlockedUntil.Equal(at(12, 9, 30)) || !view.NextDue.Equal(at(17, 0, 0)) {
+			t.Errorf("%v: target %+v", now, view)
+		}
+	}
+	if e.state.Target("claude:3:claude:main").ClosedSlotEpoch != float64(at(12, 0, 0).Unix()) {
+		t.Fatal("the slot is not closed")
+	}
+}

@@ -453,10 +453,10 @@ func TestPlanIsNotMovedEarlier(t *testing.T) {
 	s.Cfg.GraceSeconds = 60
 	ts := &store.TargetState{}
 	reset := at(12, 5, 0)
-	if due, changed := s.Plan(ts, reset, at(12, 0, 0)); !due.Equal(at(12, 6, 0)) || !changed {
+	if due, changed := s.Plan(ts, reset, time.Time{}, at(12, 0, 0)); !due.Equal(at(12, 6, 0)) || !changed {
 		t.Fatalf("plan %v, changed %v", due.In(shanghai), changed)
 	}
-	if _, changed := s.Plan(ts, reset, at(12, 1, 0)); changed {
+	if _, changed := s.Plan(ts, reset, time.Time{}, at(12, 1, 0)); changed {
 		t.Fatal("the same plan changed the state")
 	}
 	for _, c := range []struct {
@@ -472,7 +472,7 @@ func TestPlanIsNotMovedEarlier(t *testing.T) {
 		}
 	}
 	// A later reset moves it later.
-	if due, changed := s.Plan(ts, at(12, 7, 0), at(12, 5, 10)); !due.Equal(at(12, 8, 0)) || !changed {
+	if due, changed := s.Plan(ts, at(12, 7, 0), time.Time{}, at(12, 5, 10)); !due.Equal(at(12, 8, 0)) || !changed {
 		t.Fatalf("later reset: %v, changed %v", due.In(shanghai), changed)
 	}
 	if due := s.Due(ts, time.Time{}, at(12, 6, 30)); !due.Equal(at(12, 8, 0)) {
@@ -504,7 +504,7 @@ func TestSkippedSlotStaysClosed(t *testing.T) {
 	}
 	s.Cfg.PostSuccessHoldSeconds = 900
 	ts = &store.TargetState{LastSuccessEpoch: epoch(at(11, 54, 30))}
-	if due, changed := s.Plan(ts, time.Time{}, at(11, 55, 0)); !due.Equal(at(17, 0, 3)) || !changed {
+	if due, changed := s.Plan(ts, time.Time{}, time.Time{}, at(11, 55, 0)); !due.Equal(at(17, 0, 3)) || !changed {
 		t.Fatalf("hold: plan %v, changed %v", due.In(shanghai), changed)
 	}
 	if due := s.Due(ts, time.Time{}, at(12, 9, 31)); !due.Equal(at(17, 0, 3)) {
@@ -571,6 +571,96 @@ func TestOldStateClosesTheSlotItGaveUp(t *testing.T) {
 	} {
 		if s.CloseFailedSlot(c.ts, c.now) || c.ts.ClosedSlotEpoch != 0 {
 			t.Fatalf("%s: closed %+v", name, c.ts)
+		}
+	}
+}
+
+// A used-up 5-hour window skips the slots before its reset: their requests
+// would be rejected. The first slot whose sendBy the reset plus
+// grace_seconds does not pass is planned, after the reset when it falls
+// within that slot.
+func TestUsedUpWindowSkipsSlots(t *testing.T) {
+	s := schedule() // 07, 12, 17, 22; grace 3 s
+	for _, c := range []struct {
+		name        string
+		usedUp, now time.Time
+		want        time.Time
+	}{
+		{"reset long after the slot", at(13, 30, 0), at(11, 0, 0), at(17, 0, 3)},
+		{"checked within the slot", at(13, 30, 0), at(12, 2, 0), at(17, 0, 3)},
+		{"reset before the slot", at(11, 30, 0), at(9, 0, 0), at(12, 0, 3)},
+		{"reset within the slot", at(12, 6, 0), at(9, 0, 0), at(12, 6, 3)},
+		{"reset plus grace on sendBy", at(12, 8, 57), at(9, 0, 0), at(12, 9, 0)},
+		{"reset plus grace past sendBy", at(12, 8, 58), at(9, 0, 0), at(17, 0, 3)},
+		{"last slot skipped", nextDay(at(1, 0, 0)), at(21, 0, 0), nextDay(at(7, 0, 3))},
+		// The reading is older than its reset: the window has ended.
+		{"reset passed", at(11, 30, 0), at(12, 1, 0), at(12, 1, 0)},
+		{"grace after the reset", at(12, 1, 0), at(12, 1, 1), at(12, 1, 3)},
+	} {
+		if due, _ := s.Plan(&store.TargetState{}, c.usedUp, c.usedUp, c.now); !due.Equal(c.want) {
+			t.Errorf("%s: due %v, want %v", c.name, due.In(shanghai), c.want.In(shanghai))
+		}
+	}
+
+	// A quota that comes back within the slot is ignited in it.
+	ts := &store.TargetState{}
+	if due, _ := s.Plan(ts, at(13, 30, 0), at(13, 30, 0), at(12, 0, 0)); !due.Equal(at(17, 0, 3)) {
+		t.Fatalf("due %v", due.In(shanghai))
+	}
+	if due, _ := s.Plan(ts, time.Time{}, time.Time{}, at(12, 4, 0)); !due.Equal(at(12, 4, 0)) {
+		t.Fatalf("due %v after the quota came back", due.In(shanghai))
+	}
+
+	// A longer retry decides.
+	ts = &store.TargetState{RetryAtEpoch: epoch(at(12, 8, 0))}
+	if due, _ := s.Plan(ts, at(12, 6, 0), at(12, 6, 0), at(12, 5, 0)); !due.Equal(at(12, 8, 0)) {
+		t.Fatalf("due %v with a retry", due.In(shanghai))
+	}
+}
+
+// A slot skipped for a reset after its sendBy stays closed once the reset
+// has passed within the tolerance, as after a retry. Hours before, the slot
+// is not closed: the quota may come back earlier.
+func TestUsedUpWindowClosesTheSlotItEndsIn(t *testing.T) {
+	s := schedule()
+	ts := &store.TargetState{}
+	reset := at(12, 9, 30)
+	if due, _ := s.Plan(ts, reset, reset, at(9, 0, 0)); !due.Equal(at(17, 0, 3)) || ts.ClosedSlotEpoch != 0 {
+		t.Fatalf("at 09:00: due %v, closed %v", due.In(shanghai), ts.ClosedSlotEpoch)
+	}
+	if due := s.Due(ts, time.Time{}, at(10, 0, 0)); !due.Equal(at(12, 0, 3)) {
+		t.Fatalf("due %v after the quota came back early", due.In(shanghai))
+	}
+	if due, changed := s.Plan(ts, reset, reset, at(12, 1, 0)); !due.Equal(at(17, 0, 3)) || !changed || ts.ClosedSlotEpoch != float64(at(12, 0, 0).Unix()) {
+		t.Fatalf("at 12:01: due %v, changed %v, closed %v", due.In(shanghai), changed, ts.ClosedSlotEpoch)
+	}
+	if due, _ := s.Plan(ts, reset, reset, at(12, 9, 40)); !due.Equal(at(17, 0, 3)) {
+		t.Fatalf("due %v after the reset", due.In(shanghai))
+	}
+}
+
+// The reading after the reset shows quota again before grace_seconds are
+// over: a slot skipped for them stays closed also when they end after its
+// tolerance, and the request does not go out right after the reset.
+func TestSkippedSlotStaysClosedAfterTheReset(t *testing.T) {
+	for _, c := range []struct {
+		grace      int
+		reset, now time.Time
+	}{
+		{3, at(12, 9, 58), at(12, 9, 59)},
+		{3, at(12, 10, 0), at(12, 10, 0)},
+		{120, at(12, 8, 30), at(12, 8, 35)},
+		{300, at(12, 5, 1), at(12, 5, 2)},
+	} {
+		s := schedule()
+		s.Cfg.GraceSeconds = c.grace
+		want := at(17, 0, 0).Add(time.Duration(c.grace) * time.Second)
+		ts := &store.TargetState{}
+		if due, _ := s.Plan(ts, c.reset, c.reset, at(12, 1, 0)); !due.Equal(want) {
+			t.Errorf("grace %d, reset %v: due %v", c.grace, c.reset, due.In(shanghai))
+		}
+		if due, _ := s.Plan(ts, time.Time{}, time.Time{}, c.now); !due.Equal(want) {
+			t.Errorf("grace %d, reset %v: due %v after the reset", c.grace, c.reset, due.In(shanghai))
 		}
 	}
 }
