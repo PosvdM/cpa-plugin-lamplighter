@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/config"
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/host"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/quota"
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/redact"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/store"
 )
 
@@ -30,6 +34,12 @@ var severityRank = map[string]int{
 // by at most this much; providers return slightly different values per call.
 const resetTolerance = 10 * time.Second
 
+// reminderResetTolerance is the resetTolerance of reset reminders. The
+// sources of one window can round its reset time differently, such as to
+// the minute, so a reminder sent for one reading would otherwise be sent
+// again for the other.
+const reminderResetTolerance = 2 * time.Minute
+
 // RecoveryJump is the rise, in percentage points since the previous reading,
 // that counts as a recovery when the reset time has not changed. Smaller
 // rises are noise: usage endpoints and response headers can differ by a
@@ -41,6 +51,19 @@ type Group struct {
 	Key     string
 	Label   string
 	Windows []quota.Window
+	// Hidden drops the notifications of the group, as when notifications
+	// are off: the baseline and the recoveries advance as if they were
+	// delivered, and so do the reminders due since HiddenSince, so showing
+	// the group again sends nothing from the time it was hidden.
+	Hidden bool
+	// HiddenSince is when the group was first hidden since its previous
+	// reading, zero when that is not known, and Shown when it was last
+	// shown again, zero while it is hidden or was never. Reset reminders
+	// due in between came due while it was hidden, also when no reading
+	// came in that time; they are marked sent without being sent. A
+	// reminder due before HiddenSince and not sent yet waits until the
+	// group shows again.
+	HiddenSince, Shown time.Time
 }
 
 // Alerts turns quota changes into notifications.
@@ -87,6 +110,12 @@ func parseReset(value string) time.Time {
 
 // SameResetCycle reports whether two stored reset times belong to the same window.
 func SameResetCycle(left, right string) bool {
+	return resetsWithin(left, right, resetTolerance)
+}
+
+// resetsWithin reports whether two stored reset times differ by at most
+// tolerance.
+func resetsWithin(left, right string, tolerance time.Duration) bool {
 	if left == "" || right == "" {
 		return false
 	}
@@ -101,7 +130,7 @@ func SameResetCycle(left, right string) bool {
 	if diff < 0 {
 		diff = -diff
 	}
-	return diff <= resetTolerance
+	return diff <= tolerance
 }
 
 // CompactDuration formats a duration as 05h, 03d or 12m.
@@ -159,10 +188,12 @@ type recovery struct {
 	previous *float64
 }
 
+// reminder is a reset reminder of one window. keys are the ResetNotices
+// keys of the leads that are due; one message covers all of them.
 type reminder struct {
 	window quota.Window
 	reset  string
-	stage  string
+	keys   []string
 }
 
 func (a *Alerts) buildChangeMessage(g Group, changes []change, now time.Time) Message {
@@ -180,14 +211,16 @@ func (a *Alerts) buildChangeMessage(g Group, changes []change, now time.Time) Me
 		}
 		parts = append(parts, text)
 	}
-	// Yellow for the first threshold, red from the second one down; the
-	// page colors quota the same way. ⚠️ is kept for errors.
+	// By the worst window: yellow for the first threshold, orange for the
+	// second, red for the third and for an empty window. The page splits
+	// its medium and low quota colors at the second threshold too. ⚠️ is
+	// kept for errors.
 	prefix, level := "🟡", LevelActive
-	if worst.to != SeverityNotice {
-		prefix = "🔴"
-	}
-	if worst.to == SeverityCritical || worst.to == SeverityExhausted {
-		level = LevelTimeSensitive
+	switch worst.to {
+	case SeverityLow:
+		prefix = "🟠"
+	case SeverityCritical, SeverityExhausted:
+		prefix, level = "🔴", LevelTimeSensitive
 	}
 	return Message{
 		Kind:  KindQuota,
@@ -340,11 +373,11 @@ func (a *Alerts) newBaseline(w quota.Window, keep *store.WindowState, now time.T
 		Remaining:        w.Remaining,
 		Reset:            formatReset(w.Reset),
 		LastSeen:         now.Unix(),
-		Exhausted:        w.Remaining <= ExhaustedRemaining,
 		Long:             long,
 	}
+	lowerTo(ws, w, now)
 	if keep != nil {
-		ws.ResetNotice1hFor, ws.ResetNotice1dFor = keep.ResetNotice1hFor, keep.ResetNotice1dFor
+		ws.ResetNotices = maps.Clone(keep.ResetNotices)
 		ws.EndedReset, ws.Long = keep.EndedReset, keep.Long || long
 	}
 	if !w.Reset.IsZero() && now.Before(w.Reset) {
@@ -386,6 +419,36 @@ func endedCycle(old *store.WindowState, now time.Time) *float64 {
 	return &previous
 }
 
+// lowerTo records the remaining percentage of w as the lowest reading of
+// the current cycle of ws when it is lower than the ones seen so far. Like
+// the last reading of a cycle (endedCycle), only readings taken before the
+// reset time they report count: after a reset a provider may keep
+// reporting the passed reset time with the new cycle's value, which must
+// not count for the cycle that ended. A reading that is not a number
+// is left out: it would stay lowest, and JSON cannot store it.
+func lowerTo(ws *store.WindowState, w quota.Window, now time.Time) {
+	if !w.Reset.IsZero() && !now.Before(w.Reset) || math.IsNaN(w.Remaining) || math.IsInf(w.Remaining, 0) {
+		return
+	}
+	if remaining := w.Remaining; ws.Lowest == nil || remaining < *ws.Lowest {
+		ws.Lowest = &remaining
+	}
+}
+
+// criticalRemaining is the remaining percentage at or below which a window
+// counts as critical: critical_threshold, and with a threshold of 0 a used
+// up window.
+func (a *Alerts) criticalRemaining() float64 {
+	return math.Max(a.Cfg.CriticalThreshold, ExhaustedRemaining)
+}
+
+// criticalCycle reports whether the cycle ended by p fell to
+// criticalRemaining. It is decided when the recovery is sent, so a
+// threshold changed during the cycle applies to the whole cycle.
+func (a *Alerts) criticalCycle(p *store.PendingRecovery) bool {
+	return p.Lowest != nil && *p.Lowest <= a.criticalRemaining()
+}
+
 // unusedCycle reports whether the cycle that ended before w was never used:
 // its last reading before the reset still showed full quota. Codex moves
 // the reset time of an unused window forward, so after a gap longer than
@@ -404,6 +467,56 @@ func renewed(old *store.WindowState, w quota.Window) bool {
 		return true
 	}
 	return w.Remaining-old.Remaining >= RecoveryJump
+}
+
+// dueReminders returns the ResetNotices keys of the leads in hours that
+// are due for the cycle ending at reset, untilReset from now: the reset is
+// at most that many hours away and no reminder for the lead was sent in
+// this cycle. Leads already passed when first checked are all due at once,
+// so a gap in readings sends one reminder for them, not one each.
+func dueReminders(ws *store.WindowState, hours []float64, reset string, untilReset time.Duration) []string {
+	if untilReset <= 0 {
+		return nil
+	}
+	var keys []string
+	for _, h := range hours {
+		key := store.ReminderKey(h)
+		if untilReset <= time.Duration(h*float64(time.Hour)) && !resetsWithin(ws.ResetNotices[key], reset, reminderResetTolerance) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+// hiddenReminders returns the keys of dueReminders that came due while g
+// was hidden: after HiddenSince, and by Shown or, while it is hidden, by
+// now.
+func hiddenReminders(ws *store.WindowState, hours []float64, reset string, at time.Time, g Group, now time.Time) []string {
+	end := g.Shown
+	if g.Hidden || end.After(now) {
+		end = now
+	}
+	if end.IsZero() {
+		return nil
+	}
+	keys := dueReminders(ws, hours, reset, at.Sub(end))
+	if g.HiddenSince.IsZero() {
+		return keys
+	}
+	before := dueReminders(ws, hours, reset, at.Sub(g.HiddenSince))
+	return slices.DeleteFunc(keys, func(key string) bool { return slices.Contains(before, key) })
+}
+
+// recordReminders marks the leads of r as sent for its cycle. Entries of
+// other cycles stay: a reading that reports another cycle by mistake must
+// not clear the leads already sent for the actual one.
+func recordReminders(ws *store.WindowState, r reminder) {
+	if ws.ResetNotices == nil {
+		ws.ResetNotices = make(map[string]string, len(r.keys))
+	}
+	for _, key := range r.keys {
+		ws.ResetNotices[key] = r.reset
+	}
 }
 
 // send reports whether msg is done with: delivered, or dropped because
@@ -427,6 +540,15 @@ func (a *Alerts) send(ctx context.Context, msg Message) bool {
 	return true
 }
 
+// deliver sends msg for g; see send. The message of a hidden group is
+// done with unsent.
+func (a *Alerts) deliver(ctx context.Context, g Group, msg Message) bool {
+	if g.Hidden {
+		return true
+	}
+	return a.send(ctx, msg)
+}
+
 // ProcessGroup compares g with the stored baseline, sends threshold,
 // recovery and reset-reminder notifications, and updates the baseline. A
 // window seen for the first time, or marked Rebase, only records its
@@ -439,7 +561,6 @@ func (a *Alerts) ProcessGroup(ctx context.Context, st *store.State, g Group, now
 
 	for _, w := range g.Windows {
 		current := a.Severity(w.Remaining)
-		exhausted := w.Remaining <= ExhaustedRemaining
 		long := !w.Reset.IsZero() && w.Reset.Sub(now) > 24*time.Hour
 		old, seen := groupState.Windows[w.ID]
 		if !seen || old == nil || old.Rebase {
@@ -464,6 +585,13 @@ func (a *Alerts) ProcessGroup(ctx context.Context, st *store.State, g Group, now
 			old.Long = true
 		}
 		sevenDay := SevenDayClass(w, old)
+		ended := cycleEnded(old, w, now)
+		if ended {
+			// A new cycle is notified on its own: its first reading may
+			// already be below a threshold that the ended cycle was
+			// notified for, or below a lower one.
+			old.NotifiedSeverity = SeverityNormal
+		}
 		notified := old.NotifiedSeverity
 		if notified == "" {
 			notified = SeverityNormal
@@ -478,24 +606,22 @@ func (a *Alerts) ProcessGroup(ctx context.Context, st *store.State, g Group, now
 			old.NotifiedSeverity = current
 		}
 
-		if cycleEnded(old, w, now) {
+		if ended {
 			if !unusedCycle(old) {
-				old.PendingRecovery = &store.PendingRecovery{At: now.Unix(), Previous: endedCycle(old, now), Exhausted: old.Exhausted}
+				old.PendingRecovery = &store.PendingRecovery{At: now.Unix(), Previous: endedCycle(old, now), Lowest: old.Lowest}
 			}
 			if old.Reset != "" {
 				old.EndedReset = old.Reset
 			}
-			old.Exhausted = false
+			old.Lowest = nil
 		}
-		if exhausted {
-			old.Exhausted = true
-		}
+		lowerTo(old, w, now)
 		if p := old.PendingRecovery; p != nil {
 			mode := a.Cfg.RecoveryNotify.For(sevenDay)
 			switch {
 			case now.Sub(time.Unix(p.At, 0)) > pendingRecoveryAge,
 				mode == config.RecoveryOff,
-				mode == config.RecoveryAfterExhausted && !p.Exhausted:
+				mode == config.RecoveryAfterCritical && !a.criticalCycle(p):
 				old.PendingRecovery = nil
 			default:
 				recoveries = append(recoveries, recovery{window: w, previous: p.Previous})
@@ -505,13 +631,13 @@ func (a *Alerts) ProcessGroup(ctx context.Context, st *store.State, g Group, now
 		resetValue := formatReset(w.Reset)
 		mode := a.Cfg.ResetReminder.For(sevenDay)
 		if resetValue != "" && mode != config.ReminderOff &&
-			(mode == config.ReminderAll || w.Remaining > math.Max(a.Cfg.CriticalThreshold, ExhaustedRemaining)) {
-			untilReset := w.Reset.Sub(now)
-			switch {
-			case !sevenDay && untilReset > 0 && untilReset <= time.Hour && !SameResetCycle(old.ResetNotice1hFor, resetValue):
-				reminders = append(reminders, reminder{window: w, reset: resetValue, stage: "1h"})
-			case sevenDay && untilReset > 0 && untilReset <= 24*time.Hour && !SameResetCycle(old.ResetNotice1dFor, resetValue):
-				reminders = append(reminders, reminder{window: w, reset: resetValue, stage: "1d"})
+			(mode == config.ReminderAll || w.Remaining > a.criticalRemaining()) {
+			hours := a.Cfg.ResetReminderHours.For(sevenDay)
+			if keys := hiddenReminders(old, hours, resetValue, w.Reset, g, now); len(keys) > 0 {
+				recordReminders(old, reminder{window: w, reset: resetValue, keys: keys})
+			}
+			if keys := dueReminders(old, hours, resetValue, w.Reset.Sub(now)); len(keys) > 0 && !g.Hidden {
+				reminders = append(reminders, reminder{window: w, reset: resetValue, keys: keys})
 			}
 		}
 
@@ -525,14 +651,14 @@ func (a *Alerts) ProcessGroup(ctx context.Context, st *store.State, g Group, now
 	}
 
 	if len(changes) > 0 {
-		if a.send(ctx, a.buildChangeMessage(g, changes, now)) {
+		if a.deliver(ctx, g, a.buildChangeMessage(g, changes, now)) {
 			for _, c := range changes {
 				groupState.Windows[c.window.ID].NotifiedSeverity = c.to
 			}
 		}
 	}
 	if len(recoveries) > 0 {
-		if a.send(ctx, a.buildRecoveryMessage(g, recoveries, now)) {
+		if a.deliver(ctx, g, a.buildRecoveryMessage(g, recoveries, now)) {
 			for _, r := range recoveries {
 				groupState.Windows[r.window.ID].PendingRecovery = nil
 			}
@@ -540,14 +666,9 @@ func (a *Alerts) ProcessGroup(ctx context.Context, st *store.State, g Group, now
 	}
 	if len(reminders) > 0 {
 		msg := a.buildReminderMessage(g, reminders, now)
-		if a.send(ctx, msg) {
+		if a.deliver(ctx, g, msg) {
 			for _, r := range reminders {
-				ws := groupState.Windows[r.window.ID]
-				if r.stage == "1h" {
-					ws.ResetNotice1hFor = r.reset
-				} else {
-					ws.ResetNotice1dFor = r.reset
-				}
+				recordReminders(groupState.Windows[r.window.ID], r)
 			}
 		}
 	}
@@ -585,7 +706,7 @@ func CircuitMessage(lang, label string, until time.Time, summary string, loc *ti
 	return Message{
 		Kind:  KindCircuit,
 		Title: T(lang, "circuit_title", label),
-		Body:  T(lang, "circuit_body", FormatTime(until, loc, lang), truncate(summary, 220)),
+		Body:  T(lang, "circuit_body", FormatTime(until, loc, lang), truncate(redact.Text(summary), 220)),
 		Level: LevelTimeSensitive,
 		Label: label,
 	}
@@ -611,20 +732,27 @@ type Problem struct {
 // (KindCredential), account disabled by the provider (KindSuspended) or
 // rate limited during ignition (KindRateLimited).
 func CredentialMessage(lang, label string, p Problem, loc *time.Location) Message {
-	head := joinNonEmpty(" · ", p.Status, p.Code)
+	// The code comes from the provider's error, like the summary.
+	head := joinNonEmpty(" · ", p.Status, redact.Text(p.Code))
 	source := T(lang, "source_query")
 	if p.Ignition {
 		source = T(lang, "source_ignite")
 	}
-	summary := truncate(p.Summary, 220)
+	summary := truncate(redact.Text(p.Summary), 220)
+	// The appeal link comes from the provider's error, like the summary;
+	// only an allowlisted appeal form is shown and used as the jump link.
+	appeal := redact.Text(p.AppealURL)
+	if !host.AllowedAppealURL(appeal) {
+		appeal = ""
+	}
 	var title string
 	var lines []string
 	switch p.Kind {
 	case KindSuspended:
 		title = T(lang, "suspended_title", label)
 		lines = append(lines, joinNonEmpty(" · ", head, T(lang, "suspended_reason")), summary, T(lang, "line_source", source))
-		if p.AppealURL != "" {
-			lines = append(lines, T(lang, "line_appeal", p.AppealURL))
+		if appeal != "" {
+			lines = append(lines, T(lang, "line_appeal", appeal))
 		}
 	case KindRateLimited:
 		title = T(lang, "rate_limited_title", label)
@@ -644,8 +772,8 @@ func CredentialMessage(lang, label string, p Problem, loc *time.Location) Messag
 			msg.Body = joinNonEmpty("\n", msg.Body, line)
 		}
 	}
-	if p.Kind == KindSuspended && strings.HasPrefix(p.AppealURL, "https://") {
-		msg.JumpURL = p.AppealURL
+	if p.Kind == KindSuspended && appeal != "" {
+		msg.JumpURL = appeal
 	}
 	return msg
 }

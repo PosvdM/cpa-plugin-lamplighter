@@ -263,6 +263,10 @@ input[type="checkbox"] { width: 16px; height: 16px; padding: 0; accent-color: va
   border-radius: 8px; border: 1px solid var(--warning-border); background: var(--warning-bg);
   color: var(--text-primary); font-size: 13px;
 }
+.notice[hidden] { display: none; }
+.notice-stale { align-items: center; flex-wrap: wrap; }
+.notice-stale .notice-text { flex: 1; min-width: 0; }
+.notice-stale .btn { flex: none; }
 .notice-icon {
   flex: none; width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center;
   background: var(--error-color); color: #fff; font-size: 12px; font-weight: 700; margin-top: 1px;
@@ -394,7 +398,8 @@ td.actions { text-align: right; }
   width: 16px; height: 1.5px; border-radius: 0; vertical-align: 3px;
   background: linear-gradient(90deg, var(--text-tertiary) 0 8px, transparent 8px 11px, var(--text-tertiary) 11px 12.5px, transparent 12.5px);
 }
-.legend .swatch.estimated { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--text-primary); opacity: 0.7; vertical-align: 3px; }
+.legend .swatch.estimated { width: 14px; height: 0; border-radius: 0; border-top: 2px solid var(--text-primary); opacity: 0.7; vertical-align: 3px; }
+.legend .swatch.band { background: var(--text-secondary); opacity: 0.13; }
 .legend .swatch.projection { width: 14px; height: 0; border-radius: 0; border-top: 2px dotted var(--text-primary); vertical-align: 3px; }
 .legend .muted { color: var(--text-tertiary); }
 .tooltip {
@@ -416,10 +421,17 @@ td.actions { text-align: right; }
 .tooltip .note.failed { color: var(--viz-failure); }
 details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; margin-top: 10px; }
 
-/* Events: fixed columns so time, type, group and detail line up. */
-.events { display: flex; flex-direction: column; }
+/* Events: the rows share the columns of the list (subgrid), so time, type,
+   group and detail line up. The group column is as wide as its longest
+   name up to 220px, and the detail takes the rest. */
+.events {
+  display: grid; grid-template-columns: 92px var(--event-type-width, 86px) fit-content(220px) minmax(0, 1fr); column-gap: 12px;
+}
+.events > .empty { grid-column: 1 / -1; }
 .event-row {
-  display: grid; grid-template-columns: 92px var(--event-type-width, 86px) 132px minmax(0, 1fr); gap: 12px; align-items: center;
+  display: grid; grid-column: 1 / -1; column-gap: 12px; align-items: center;
+  grid-template-columns: 92px var(--event-type-width, 86px) 132px minmax(0, 1fr);
+  grid-template-columns: subgrid;
   padding: 8px 0; border-bottom: 1px solid var(--border-color); font-size: 13px;
 }
 /* English event types such as "Notification failed" need a wider column. */
@@ -504,6 +516,8 @@ form input[type="checkbox"][aria-invalid="true"], form input[type="radio"][aria-
 
 .ignition-params { display: flex; flex-direction: column; gap: 14px; transition: opacity 150ms ease; }
 .ignition-params.off > :not(.off-note) { opacity: 0.5; }
+.ignition-slots { margin: 0; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ignition-params details.advanced > .grid-3 { padding-top: 12px; }
 .off-note {
   margin: 0; padding: 8px 12px; border-radius: 8px; font-size: 12.5px;
   background: var(--amber-bg); color: var(--amber-text); border: 1px solid var(--amber-border);
@@ -536,7 +550,14 @@ form input[type="checkbox"][aria-invalid="true"], form input[type="radio"][aria-
 form label.inline-input { flex-direction: row; align-items: center; gap: 6px; font-weight: 500; color: var(--text-primary); }
 .inline-input input { width: 72px; text-align: right; font-family: var(--font-mono); }
 .checks { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.service-monitors { display: flex; flex-direction: column; gap: 12px; }
+.shown-groups { margin: 8px 0 0 24px; }
+.shown-groups[hidden] { display: none; }
+.shown-groups .field-label { display: block; margin-bottom: 6px; }
 .notify-modes { display: grid; grid-template-columns: auto auto auto; gap: 10px 18px; align-items: center; justify-content: start; }
+
+/* As wide as the switches above, whatever the size of an empty input. */
+.notify-modes .hours-input { width: 0; min-width: 100%; }
 
 /* Segmented controls: the chart's button groups (.segmented) and the
    settings' radio switches with three equal options (.mode-switch). The
@@ -590,7 +611,9 @@ table.services .sub-row td { border-bottom: none; padding-top: 4px; text-align: 
 .sub-row .checks { margin-bottom: 6px; }
 
 /* Key prompt */
-#key-section { max-width: 440px; margin: 80px auto; }
+#key-section, #load-section { max-width: 440px; margin: 80px auto; }
+#load-section p { font-size: 13px; }
+#load-retry { margin-top: 12px; }
 #key-section p { font-size: 13px; }
 #key-section form { display: flex; gap: 8px; margin-top: 12px; }
 #key-section input { flex: 1; }
@@ -614,7 +637,8 @@ table.services .sub-row td { border-bottom: none; padding-top: 4px; text-align: 
   .notify-modes .mode-corner { display: none; }
   .notify-modes .mode-row { grid-column: 1 / -1; margin-top: 4px; }
   form label.mode-option { padding: 4px 2px; }
-  .event-row { grid-template-columns: 82px minmax(0, 1fr); }
+  .events, .event-row { grid-template-columns: 82px minmax(0, 1fr); }
+  .event-row { grid-template-columns: subgrid; row-gap: 4px; }
   .event-label, .event-detail { grid-column: 2; }
   .event-detail { flex-wrap: wrap; }
   .event-text { white-space: normal; overflow-wrap: anywhere; }

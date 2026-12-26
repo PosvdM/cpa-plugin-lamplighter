@@ -560,7 +560,7 @@ func TestIgnitionStreamErrorsKeepFailureProtection(t *testing.T) {
 	for _, channel := range []string{"host", "error", "response.failed"} {
 		for _, failure := range []string{"rate_limit_exceeded", "authentication_error", "model_not_found", "normalized_authentication", "explicit_authentication_status", "usage_limit_reached", "suspended"} {
 			t.Run(channel+"/"+failure, func(t *testing.T) {
-				c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+				c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 				base := claudeIgnitionHost(c, nil)
 				e, _ := newTestEngine(t, base, c)
 				e.poll(context.Background(), e.config(), c.t, "", false)
@@ -638,7 +638,7 @@ func TestIgnitionStreamErrorsKeepFailureProtection(t *testing.T) {
 }
 
 func TestIgnitionCutoffConfirmsQuotaWindow(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	base := claudeIgnitionHost(c, nil)
 	e, _ := newTestEngine(t, base, c)
 	e.poll(context.Background(), e.config(), c.t, "", false)
@@ -663,7 +663,7 @@ func TestIgnitionCutoffConfirmsQuotaWindow(t *testing.T) {
 		t.Fatalf("err=%v calls=%d closes=%d", err, h.calls, h.closes)
 	}
 	ts := e.state.Target(chosen.group.Key)
-	if ts.LastSuccessEpoch == 0 || ts.ConsecutiveFailures != 0 || ts.CircuitOpenUntilEpoch != 0 || !e.confirmed(chosen.group.Key, c.t, c.t) {
+	if ts.LastSuccessEpoch == 0 || ts.ConsecutiveFailures != 0 || ts.CircuitOpenUntilEpoch != 0 || !e.confirmed(chosen.group.Key, ignitionBase{start: c.t}, c.t) {
 		t.Fatalf("quota window not confirmed: %+v", ts)
 	}
 	if ev := e.events[len(e.events)-1]; ev.Kind != "ignite_manual" || ev.Params["model"] == "" {
@@ -683,7 +683,7 @@ func TestIgnitionCutoffConfirmsQuotaWindow(t *testing.T) {
 }
 
 func TestIgnitionCutoffDoesNotFallbackOrConfirmFromBody(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	base := claudeIgnitionHost(c, nil)
 	e, _ := newTestEngine(t, base, c)
 	e.poll(context.Background(), e.config(), c.t, "", false)

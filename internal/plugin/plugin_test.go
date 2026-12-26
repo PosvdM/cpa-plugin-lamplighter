@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -139,4 +140,23 @@ func TestUnknownMethodAndUsage(t *testing.T) {
 	}
 	record, _ := json.Marshal(pluginapi.UsageRecord{Provider: "claude", AuthIndex: "1"})
 	result(t, p.Handle("usage.handle", record))
+}
+
+// The error of an operation leaves the management API and the RPC envelope
+// without account emails, URL queries and tokens.
+func TestErrorsAreRedacted(t *testing.T) {
+	p := New(nopHost{}, "1.2.3", t.TempDir(), "")
+	defer p.Shutdown()
+	leaky := errors.New("carol.secret@corp.example at https://vendor.example/v1?user=carol: Bearer ya29.A0b1C2d3E4f5G6h7I8j9K0l1M2n3O4p5Q6r7S8t9")
+	for name, text := range map[string]string{
+		"error":    string(errorResponse(500, leaky).Body),
+		"action":   string(actionResponse(leaky, p).Body),
+		"envelope": string(ErrorEnvelope("plugin_error", leaky.Error())),
+	} {
+		for _, part := range []string{"carol.secret", "corp.example", "user=", "A0b1C2d3E4f5G6h7I8j9"} {
+			if strings.Contains(text, part) {
+				t.Errorf("%s: %q shows %q", name, text, part)
+			}
+		}
+	}
 }

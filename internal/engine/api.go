@@ -15,6 +15,7 @@ import (
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/notify"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/providers"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/quota"
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/redact"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/store"
 )
 
@@ -55,8 +56,13 @@ func (e *Engine) addEventDetail(level, kind, group, label, detail, message strin
 
 // addAccountEvent records an event of the account with auth index account,
 // which may have no quota group yet.
+//
+// The message, detail and params are redacted (redactEvent) before the
+// event is kept, written to the history or logged.
 func (e *Engine) addAccountEvent(account, level, kind, group, label, detail, message string, params map[string]string) {
 	now := e.now()
+	ev := redactEvent(Event{Message: message, Detail: detail, Params: params})
+	message, detail, params = ev.Message, ev.Detail, ev.Params
 	e.mu.Lock()
 	e.events = append(e.events, Event{Time: now, Level: level, Kind: kind, Group: group, Message: message, Label: label, Detail: detail, Params: params, Account: account})
 	if len(e.events) > maxEvents {
@@ -69,6 +75,12 @@ func (e *Engine) addAccountEvent(account, level, kind, group, label, detail, mes
 	e.logf(level, "%s", message)
 }
 
+// loadRecentEvents reads the events of the last 7 days back from the
+// history. They replace the events the engine holds: a loop restarted
+// after a panic (supervise) holds the ones it wrote to the history
+// already. Only a held event the history lacks, such as one recorded
+// before the history was opened, is kept with them. The events are put in
+// time order, and the newest maxEvents remain.
 func (e *Engine) loadRecentEvents() {
 	now := e.now()
 	records, err := e.history.Query(now.Add(-7*24*time.Hour), now)
@@ -80,7 +92,7 @@ func (e *Engine) loadRecentEvents() {
 		if record.Kind != "e" {
 			continue
 		}
-		events = append(events, Event{
+		events = append(events, redactEvent(Event{
 			Time:    time.Unix(record.Time, 0).UTC(),
 			Level:   record.Level,
 			Kind:    record.Event,
@@ -90,14 +102,31 @@ func (e *Engine) loadRecentEvents() {
 			Detail:  record.Detail,
 			Params:  record.Params,
 			Account: record.Account,
-		})
+		}))
 	}
+	stored := make(map[string]bool, len(events))
+	for _, ev := range events {
+		stored[eventIdentity(ev)] = true
+	}
+	e.mu.Lock()
+	for _, ev := range e.events {
+		if !stored[eventIdentity(ev)] {
+			events = append(events, ev)
+		}
+	}
+	// An event only in memory can be older than the stored ones.
+	sort.SliceStable(events, func(i, j int) bool { return events[i].Time.Before(events[j].Time) })
 	if len(events) > maxEvents {
 		events = events[len(events)-maxEvents:]
 	}
-	e.mu.Lock()
-	e.events = append(events, e.events...)
+	e.events = events
 	e.mu.Unlock()
+}
+
+// eventIdentity tells an event apart as the history keeps it: to the
+// second, and redacted, as addAccountEvent holds it.
+func eventIdentity(ev Event) string {
+	return fmt.Sprintf("%d\x00%s\x00%s\x00%s\x00%s\x00%s", ev.Time.Unix(), ev.Kind, ev.Group, ev.Account, ev.Level, ev.Message)
 }
 
 type command struct {
@@ -186,11 +215,9 @@ func (e *Engine) runCommand(ctx context.Context, cmd command) {
 	case "refresh":
 		e.poll(ctx, cfg, e.now(), cmd.arg, true)
 		e.mu.Lock()
-		if cmd.arg != "" {
-			if text, ok := e.pollErrs[cmd.arg]; ok {
-				err = errors.New(text)
-			}
-		} else if text, ok := e.pollErrs[""]; ok {
+		if text, ok := e.pollErrs[""]; ok {
+			err = errors.New(text)
+		} else if text, ok := e.pollErrs[cmd.arg]; ok {
 			err = errors.New(text)
 		}
 		e.mu.Unlock()
@@ -230,7 +257,7 @@ func (e *Engine) testNotify(ctx context.Context) ([]ChannelResult, error) {
 	notifyErr := e.notifyErr
 	e.mu.Unlock()
 	if notifyErr != "" {
-		results = append(results, ChannelResult{Channel: "Webhook", Error: notifyErr})
+		results = append(results, ChannelResult{Channel: "Webhook", Error: redact.Text(notifyErr)})
 	}
 	var channels []notify.Channel
 	if e.alerts != nil {
@@ -257,7 +284,7 @@ func (e *Engine) testNotify(ctx context.Context) ([]ChannelResult, error) {
 			result := ChannelResult{Channel: channel.Name}
 			defer func() {
 				if r := recover(); r != nil {
-					result.OK, result.Error = false, fmt.Sprintf("内部错误：%v", r)
+					result.OK, result.Error = false, redact.Text(fmt.Sprintf("内部错误：%v", r))
 				}
 				tested[i] = result
 			}()
@@ -269,8 +296,9 @@ func (e *Engine) testNotify(ctx context.Context) ([]ChannelResult, error) {
 				err = channel.Sender.Send(ctx, msg)
 			}
 			result.OK = err == nil
+			result.Response = redact.Text(result.Response)
 			if err != nil {
-				result.Error = err.Error()
+				result.Error = errText(err)
 			}
 		}()
 	}
@@ -284,12 +312,13 @@ type WindowStatus struct {
 	Label string `json:"label"`
 	Short string `json:"short"`
 	// Kind is "5h", "7d" or empty for a window of another length.
-	Kind          string    `json:"kind,omitempty"`
-	PeriodSeconds float64   `json:"period_seconds,omitempty"`
-	Remaining     float64   `json:"remaining"`
-	Reset         time.Time `json:"reset,omitempty"`
-	Source        string    `json:"source"`
-	ObservedAt    time.Time `json:"observed_at"`
+	Kind          string  `json:"kind,omitempty"`
+	PeriodSeconds float64 `json:"period_seconds,omitempty"`
+	Remaining     float64 `json:"remaining"`
+	// Reset is left out when the window's reset is not known.
+	Reset      time.Time `json:"reset,omitzero"`
+	Source     string    `json:"source"`
+	ObservedAt time.Time `json:"observed_at"`
 }
 
 // GroupStatus is one quota group on the status page.
@@ -363,6 +392,11 @@ type Status struct {
 	// settings, and GroupOrder the display order of quota groups.
 	Providers  []ProviderInfo `json:"providers"`
 	GroupOrder []string       `json:"group_order"`
+	// starts is, per quota group, whether the start of its 5-hour window
+	// is known and whether it has not started (startStates), taken with
+	// the rest under the same lock, so that list_quotas reads one
+	// snapshot.
+	starts map[string][2]bool
 }
 
 // ProviderInfo describes a provider for the settings page.
@@ -511,7 +545,7 @@ func (e *Engine) Status() Status {
 		for _, group := range groups {
 			gs := GroupStatus{Key: group.Key, Label: group.Label, SourceLabel: group.SourceLabel}
 			for _, w := range group.Windows {
-				gs.Windows = append(gs.Windows, WindowStatus{
+				ws := WindowStatus{
 					ID:            w.ID,
 					Label:         w.Label,
 					Short:         quota.ShortLabel(w.Label),
@@ -521,7 +555,8 @@ func (e *Engine) Status() Status {
 					Reset:         w.Reset,
 					Source:        string(w.Source),
 					ObservedAt:    w.ObservedAt,
-				})
+				}
+				gs.Windows = append(gs.Windows, ws)
 			}
 			account.Groups = append(account.Groups, gs)
 		}
@@ -536,7 +571,20 @@ func (e *Engine) Status() Status {
 	if status.Events == nil {
 		status.Events = []Event{}
 	}
+	redactStatus(&status)
+	status.starts = e.startStatesLocked()
 	return status
+}
+
+// startStatesLocked returns, per quota group, whether the start of its
+// 5-hour window is known and whether it has not started. The caller
+// holds mu.
+func (e *Engine) startStatesLocked() map[string][2]bool {
+	out := make(map[string][2]bool, len(e.groups))
+	for key, g := range e.groups {
+		out[key] = [2]bool{g.startKnown, g.rolling}
+	}
+	return out
 }
 
 // Series is the history of one window.
@@ -607,7 +655,21 @@ func (e *Engine) HistoryRange(name, kind string) (HistoryResponse, error) {
 }
 
 func (e *Engine) mcpHistoryRange(ctx context.Context, name, kind string, accept func(store.Record) bool) (HistoryResponse, error) {
-	return e.historyContext(ctx, RangeSpan(name, e.now(), e.config().Location()), kind, true, accept)
+	return e.historyContext(ctx, RangeSpan(name, e.now(), e.config().Location()), kind, historyMode{bounded: true}, accept)
+}
+
+// historyMode says how historyContext reads the history files.
+type historyMode struct {
+	// bounded reads them for MCP: store.History.QuerySampled keeps the
+	// last sample of each bucket, within its memory limit, and the history
+	// keeps the groups the engine does not know.
+	bounded bool
+	// bucket, for a bounded read, is the bucket length in seconds; zero
+	// takes the larger of historyBucket and 1/2000 of the span. A given
+	// bucket is the response's only reduction: Bucket is zero.
+	bucket int64
+	// noLead reads no sample before the span.
+	noLead bool
 }
 
 // historyBucket returns the bucket length in seconds for a span. Spans up to
@@ -641,11 +703,22 @@ const historyLead = 24 * time.Hour
 // reaches the left edge instead of starting at the first sample in the span.
 // With kind "5h" or "7d" only windows of that kind are returned, otherwise
 // all windows.
+//
+// The page's history (History, HistoryRange) also leaves out the samples
+// of quota groups the engine does not know (not in e.groups), such as
+// those of an account removed or disabled in CPA: without the group's
+// provider, account and label the page could only name them by the
+// internal group key, and hidden_groups could not hide them. The history
+// files keep them, and the series shows again once the account returns
+// with the same auth_index. The MCP history (mcpHistoryRange) keeps
+// them, named by the group key, for get_quota_history to report as a
+// retired account or quota pool.
 func (e *Engine) History(span time.Duration, kind string) (HistoryResponse, error) {
-	return e.historyContext(context.Background(), span, kind, false, nil)
+	return e.historyContext(context.Background(), span, kind, historyMode{}, nil)
 }
 
-func (e *Engine) historyContext(ctx context.Context, span time.Duration, kind string, bounded bool, accept func(store.Record) bool) (HistoryResponse, error) {
+func (e *Engine) historyContext(ctx context.Context, span time.Duration, kind string, mode historyMode, accept func(store.Record) bool) (HistoryResponse, error) {
+	bounded := mode.bounded
 	if err := ctx.Err(); err != nil {
 		return HistoryResponse{}, err
 	}
@@ -658,19 +731,33 @@ func (e *Engine) historyContext(ctx context.Context, span time.Duration, kind st
 	e.mu.Unlock()
 	now := e.now().UTC()
 	resp := HistoryResponse{From: now.Add(-span), To: now, Bucket: historyBucket(span), Series: []Series{}, Events: []Event{}}
+	lead := resp.From.Add(-historyLead)
+	if mode.noLead {
+		lead = resp.From
+	}
 	if dataDir == "" {
 		return resp, nil
 	}
 	history := &store.History{Dir: dataDir + "/history"}
+	keep := func(record store.Record) bool {
+		if _, known := labels[record.Group]; record.Kind == "s" && !bounded && !known {
+			return false
+		}
+		return accept == nil || accept(record)
+	}
 	var records []store.Record
 	var window store.HistoryWindow
 	var err error
 	if bounded {
 		// MCP 保留有限桶用于预测及响应，不构造管理图表的重置事件。
+		// 范围前的样本每个系列只保留一条前驱。
 		bucket := max(resp.Bucket, max(1, int64(span.Seconds())/2000))
-		records, err = history.QuerySampled(ctx, resp.From.Add(-historyLead), now, bucket, accept)
+		if mode.bucket > 0 {
+			bucket, resp.Bucket = mode.bucket, 0
+		}
+		records, err = history.QuerySampled(ctx, lead, resp.From, now, bucket, keep)
 	} else {
-		window, err = history.QueryWindow(ctx, resp.From, now)
+		window, err = history.QueryWindow(ctx, resp.From, now, keep)
 		records = window.Records
 	}
 	if err != nil {
@@ -683,6 +770,39 @@ func (e *Engine) historyContext(ctx context.Context, span time.Duration, kind st
 	resetEvents := map[string][][2]int64{}
 	knownReset := window.KnownReset
 	previousReset := map[string]int64{}
+	// newSeries starts the series of record's window, with the sample
+	// before the span as its first point.
+	newSeries := func(record store.Record) *Series {
+		key := record.Group + "|" + record.Window
+		// Windows no longer reported are known by their ID.
+		kind := quota.Kind(quota.Window{ID: record.Window})
+		s := &Series{Group: record.Group, Window: record.Window, WindowLabel: record.Window, Kind: kind, Points: [][3]float64{}}
+		if kind != "" {
+			s.WindowLabel = kind
+		}
+		if group, ok := labels[record.Group]; ok {
+			s.Label = group.Label
+			s.SourceLabel = group.SourceLabel
+			s.Provider = group.Provider
+			s.AuthIndex = group.AuthIndex
+			for _, w := range group.Windows {
+				if w.ID == record.Window {
+					s.WindowLabel = quota.ShortLabel(w.Label)
+					s.Kind = quota.Kind(w.Window)
+				}
+			}
+		} else {
+			// Only the MCP history has groups the engine does not know.
+			s.Label = record.Group
+			s.SourceLabel = record.Group
+		}
+		if lead, ok := before[key]; ok {
+			s.Points = append(s.Points, lead)
+		}
+		series[key] = s
+		order = append(order, key)
+		return s
+	}
 	visit := func(record store.Record) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -705,7 +825,7 @@ func (e *Engine) historyContext(ctx context.Context, span time.Duration, kind st
 				resetEvents[key] = changes
 			}
 		}
-		if record.Time < resp.From.Add(-historyLead).Unix() {
+		if record.Time < lead.Unix() {
 			return nil
 		}
 		passive := 0.0
@@ -721,41 +841,16 @@ func (e *Engine) historyContext(ctx context.Context, span time.Duration, kind st
 		}
 		if record.Kind == "e" {
 			if record.Event == "ignite" || record.Event == "ignite_manual" || record.Event == "ignite_failed" || record.Event == "ignite_paused" {
-				resp.Events = append(resp.Events, Event{
+				resp.Events = append(resp.Events, redactEvent(Event{
 					Time: time.Unix(record.Time, 0).UTC(), Level: record.Level, Kind: record.Event,
 					Group: record.Group, Message: record.Message, Label: record.Label, Detail: record.Detail, Params: record.Params,
-				})
+				}))
 			}
 			return nil
 		}
 		s, ok := series[key]
 		if !ok {
-			// Windows no longer reported are known by their ID.
-			kind := quota.Kind(quota.Window{ID: record.Window})
-			s = &Series{Group: record.Group, Window: record.Window, WindowLabel: record.Window, Kind: kind}
-			if kind != "" {
-				s.WindowLabel = kind
-			}
-			if group, ok := labels[record.Group]; ok {
-				s.Label = group.Label
-				s.SourceLabel = group.SourceLabel
-				s.Provider = group.Provider
-				s.AuthIndex = group.AuthIndex
-				for _, w := range group.Windows {
-					if w.ID == record.Window {
-						s.WindowLabel = quota.ShortLabel(w.Label)
-						s.Kind = quota.Kind(w.Window)
-					}
-				}
-			} else {
-				s.Label = record.Group
-				s.SourceLabel = record.Group
-			}
-			if lead, ok := before[key]; ok {
-				s.Points = append(s.Points, lead)
-			}
-			series[key] = s
-			order = append(order, key)
+			s = newSeries(record)
 		}
 		// The sample before the span stays its own point.
 		if resp.Bucket > 0 && len(s.Points) > 0 {

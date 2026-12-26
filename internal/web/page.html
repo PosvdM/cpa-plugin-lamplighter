@@ -19,6 +19,13 @@
   <p id="key-error" class="error-text" hidden></p>
 </div>
 
+<!-- Shown while the page waits for its first valid config, or when that
+     fails; see loadPage in page.js. -->
+<div id="load-section" class="card" hidden>
+  <p id="load-text" class="secondary" role="status">加载中…</p>
+  <button id="load-retry" class="btn btn-secondary" type="button" data-i18n="retry" hidden>重试</button>
+</div>
+
 <main id="app" hidden>
   <header>
     <!-- Loaded from GitHub so the logo can change without a release. When
@@ -41,6 +48,8 @@
     <button id="mask-toggle" class="btn btn-ghost btn-icon mask-toggle" type="button" aria-pressed="false" title="打码账号" aria-label="打码账号"></button>
   </nav>
 
+  <!-- Shown while the status cannot be read; see renderStale in page.js. -->
+  <div id="stale-notice" class="notice notice-stale" role="alert" hidden></div>
   <div id="notices"></div>
 
   <div id="view-quota">
@@ -94,11 +103,12 @@
       <span data-i18n="legend_failed">✕ 含点火失败</span>
       <span data-i18n="legend_reset">↻ 重置</span>
       <span><i class="swatch pace"></i><span data-i18n="pace_reference">匀速参考</span></span>
-      <span id="legend-pace-extended" hidden><i class="swatch pace-extended"></i><span data-i18n="legend_pace_extended">匀速参考往回延长到本周期起点（周期中途预定重置变了）</span></span>
-      <span><i class="swatch projection"></i><span id="legend-projection">按当前速度的延长线</span></span>
-      <span id="legend-estimated" hidden><i class="swatch estimated"></i><span data-i18n="legend_estimated">合计中有账号缺数据，按它已有的读数和重置时间估算</span></span>
+      <span id="legend-pace-extended" hidden><i class="swatch pace-extended"></i><span data-i18n="legend_pace_extended">匀速参考往回延长到周期起点，起点未知时按重置时间倒推</span></span>
+      <span><i class="swatch projection"></i><span id="legend-projection" data-i18n="legend_projection_5h">按当前速度的延长线</span></span>
+      <span id="legend-band" hidden><i class="swatch band"></i><span data-i18n="legend_band">阴影：账号间的最低到最高</span></span>
+      <span id="legend-estimated" hidden><i class="swatch estimated"></i><span data-i18n="legend_estimated">缺数据的时段按已有的读数和重置时间估算</span></span>
       <span class="muted" data-i18n="legend_inactive">已停用：账号不再报告这个窗口，保留到最后一个数据点移出所选范围</span>
-      <span class="muted" data-i18n="legend_pooled">多账号的服务显示合计额度，点击行查看详情，再点一次展开各账号</span>
+      <span class="muted" data-i18n="legend_pooled">多账号的服务显示合计额度，点击行查看详情，点击 ▸ 或再点一次展开各账号</span>
     </p>
     <details>
       <summary data-i18n="data_table">数据表</summary>
@@ -128,12 +138,49 @@
     <form id="settings">
       <section class="card settings-section">
         <h2 class="card-title" id="account-order-state"><span data-i18n="account_settings">账号</span></h2>
-        <p class="hint" data-i18n="account_order_hint">拖动手柄调整顺序，额度卡片和图表默认顺序随之调整。拖动时按 Esc 可取消。</p>
+        <p class="hint" data-i18n="account_order_hint">拖动手柄调整额度卡片和图表的默认顺序，拖动时按 Esc 可取消。</p>
         <div class="table-wrap">
           <div id="account-rows"></div>
         </div>
         <p class="hint" data-i18n="rename_hint">名称写入 CPA 凭证备注的第一行，保留其余各行。留空则按邮箱区分账号；备注有多行时，清空名称须确认删除整条备注。</p>
-        <p class="hint" data-i18n="weight_hint">同一服务有多个账号时，可设置各账号的权重，合计按权重平均剩余额度。权重须大于 0，可带小数；留空使用输入框中提示的套餐默认值。</p>
+        <p class="hint" data-i18n="weight_hint">同一服务有多个账号时，合计按权重平均剩余额度。权重须大于 0，可带小数；留空使用输入框中提示的套餐默认值。</p>
+      </section>
+
+      <section class="card settings-section">
+        <h2 class="card-title"><span data-i18n="services">服务</span></h2>
+        <div class="service-monitors" id="monitor-rows"></div>
+        <p class="hint" data-i18n="monitor_hint">勾选要监控额度的服务。取消勾选的额度组不在额度页显示，也不发送额度通知。</p>
+      </section>
+
+      <section class="card settings-section">
+        <h2 class="card-title"><span data-i18n="ignition">自动点火</span></h2>
+        <div class="checks">
+          <label class="inline"><input name="ignition.enabled" type="checkbox"><span data-i18n="ignition_enabled">启用自动点火</span></label>
+        </div>
+        <p class="hint" data-i18n="ignition_enable_hint">从第一次点火起每 5 小时点火一次。错过的点火时刻不补点，等下一个时刻。</p>
+        <div id="ignition-params" class="ignition-params">
+          <p class="off-note" id="ignition-off" data-i18n="ignition_off" hidden>自动点火已关闭，这些设置暂不生效。</p>
+          <div class="grid-3">
+            <label><span data-i18n="start_hour">第一次点火（时）</span><input name="ignition.start_hour" type="number" min="0" max="23"></label>
+            <label><span data-i18n="end_hour">最后一次点火不晚于（时）</span><input name="ignition.end_hour" type="number" min="0" max="23"></label>
+          </div>
+          <p class="ignition-slots" id="ignition-slots" aria-live="polite"></p>
+          <div class="table-wrap">
+            <table class="services">
+              <thead><tr><th data-i18n="col_service">服务</th><th data-i18n="ignition">自动点火</th><th data-i18n="col_ignition_model">点火模型</th></tr></thead>
+              <tbody id="ignition-rows"></tbody>
+            </table>
+          </div>
+          <p class="hint" data-i18n="ignition_models_hint">选择点火模型需要“高级”中的模型列表 API key。</p>
+          <details class="advanced">
+            <summary data-i18n="ignition_advanced">高级：重置后延迟、失败重试间隔和临时错误上限</summary>
+            <div class="grid-3">
+              <label><span data-i18n="grace">重置后延迟（秒）</span><input name="ignition.grace_seconds" type="number" min="0" max="300"></label>
+              <label><span data-i18n="failure_retry">失败重试间隔（秒）</span><input name="ignition.failure_retry_seconds" type="number" min="60" max="86400"></label>
+              <label><span data-i18n="max_transient">临时错误上限（次）</span><input name="ignition.max_transient_failures" type="number" min="1" max="10"></label>
+            </div>
+          </details>
+        </div>
       </section>
 
       <section class="card settings-section">
@@ -169,7 +216,7 @@
             <label class="inline-input"><span class="level-name" data-i18n="threshold_low">偏低</span><span data-i18n="remaining_le">剩余 ≤</span><input name="low_threshold" type="number" min="0" max="100" step="1">%</label>
             <label class="inline-input"><span class="level-name" data-i18n="threshold_critical">告急</span><span data-i18n="remaining_le">剩余 ≤</span><input name="critical_threshold" type="number" min="0" max="100" step="1">%</label>
           </div>
-          <span class="hint" data-i18n="thresholds_hint">额度降到每一档时推送一次，耗尽时再推送一次。三档须从高到低；前两档也决定额度条和图表的颜色。</span>
+          <span class="hint" data-i18n="thresholds_hint">额度降到每一档时推送一次，耗尽时再推送一次。三档须从高到低，可以相等；前两档也决定额度条和图表的颜色。</span>
         </div>
         <div class="notify-modes">
           <span class="mode-corner"></span>
@@ -179,12 +226,12 @@
           <div class="mode-switch" role="radiogroup" aria-label="额度恢复时通知 · 5 小时窗口" data-i18n-aria-label="recovery_notify_5h">
             <label class="mode-option" title="关闭" data-i18n-title="mode_off_title"><input type="radio" name="recovery_notify.five_hour" value="off"><span data-i18n="mode_off">关闭</span></label>
             <label class="mode-option" title="每次重置都通知" data-i18n-title="recovery_all_title"><input type="radio" name="recovery_notify.five_hour" value="all"><span data-i18n="recovery_all">每次</span></label>
-            <label class="mode-option" title="窗口用完后，在下一次重置时通知一次" data-i18n-title="recovery_after_exhausted_title"><input type="radio" name="recovery_notify.five_hour" value="after_exhausted"><span data-i18n="recovery_after_exhausted">用完后</span></label>
+            <label class="mode-option" title="剩余降到告急阈值及以下后，在下一次重置时通知一次" data-i18n-title="recovery_after_critical_title"><input type="radio" name="recovery_notify.five_hour" value="after_critical"><span data-i18n="recovery_after_critical">告急后</span></label>
           </div>
           <div class="mode-switch" role="radiogroup" aria-label="额度恢复时通知 · 7 天窗口" data-i18n-aria-label="recovery_notify_7d">
             <label class="mode-option" title="关闭" data-i18n-title="mode_off_title"><input type="radio" name="recovery_notify.seven_day" value="off"><span data-i18n="mode_off">关闭</span></label>
             <label class="mode-option" title="每次重置都通知" data-i18n-title="recovery_all_title"><input type="radio" name="recovery_notify.seven_day" value="all"><span data-i18n="recovery_all">每次</span></label>
-            <label class="mode-option" title="窗口用完后，在下一次重置时通知一次" data-i18n-title="recovery_after_exhausted_title"><input type="radio" name="recovery_notify.seven_day" value="after_exhausted"><span data-i18n="recovery_after_exhausted">用完后</span></label>
+            <label class="mode-option" title="剩余降到告急阈值及以下后，在下一次重置时通知一次" data-i18n-title="recovery_after_critical_title"><input type="radio" name="recovery_notify.seven_day" value="after_critical"><span data-i18n="recovery_after_critical">告急后</span></label>
           </div>
           <span class="field-label mode-row" id="reminder-row"><span data-i18n="reset_reminder">重置前提醒</span></span>
           <div class="mode-switch" role="radiogroup" aria-label="重置前提醒 · 5 小时窗口" data-i18n-aria-label="reset_reminder_5h">
@@ -197,41 +244,13 @@
             <label class="mode-option" title="每次重置前都提醒" data-i18n-title="reminder_all_title"><input type="radio" name="reset_reminder.seven_day" value="all"><span data-i18n="reminder_all">每次</span></label>
             <label class="mode-option" title="剩余高于告急阈值时才提醒" data-i18n-title="reminder_has_remaining_title"><input type="radio" name="reset_reminder.seven_day" value="has_remaining"><span data-i18n="reminder_has_remaining">有余量</span></label>
           </div>
+          <span class="field-label mode-row" id="reminder-hours-row"><span data-i18n="reminder_hours">提前（小时）</span></span>
+          <input class="hours-input" name="reset_reminder_hours.five_hour" data-format="hours" type="text" spellcheck="false" autocomplete="off" aria-label="重置前提醒 · 提前（小时） · 5 小时窗口" data-i18n-aria-label="reminder_hours_5h">
+          <input class="hours-input" name="reset_reminder_hours.seven_day" data-format="hours" type="text" spellcheck="false" autocomplete="off" aria-label="重置前提醒 · 提前（小时） · 7 天窗口" data-i18n-aria-label="reminder_hours_7d">
         </div>
-        <p class="hint" data-i18n="notify_modes_hint">“用完后”：窗口用完后，在下一次重置时通知一次。“有余量”：剩余高于告急阈值时才提醒。重置前提醒在 5 小时窗口重置前 1 小时、7 天窗口重置前 1 天发送。恢复通知附带上一周期的剩余额度，取自每次重置前 30 秒的查询。</p>
+        <p class="hint" data-i18n="notify_modes_hint">“告急后”：剩余降到告急阈值及以下后，在下一次重置时通知一次。“有余量”：剩余高于告急阈值时才提醒。重置前提醒按“提前（小时）”中填的时间发送，可填 1～3 个，用逗号分隔；每个时间每个周期提醒一次。恢复通知附带上一周期的剩余额度，取自每次重置前 30 秒的查询。</p>
         <p class="hint" id="timezone-note"></p>
         <p class="hint" id="language-note"></p>
-      </section>
-
-      <section class="card settings-section">
-        <h2 class="card-title"><span data-i18n="ignition">自动点火</span></h2>
-        <div class="checks">
-          <label class="inline"><input name="ignition.enabled" type="checkbox"><span data-i18n="ignition_enabled">启用自动点火</span></label>
-        </div>
-        <div id="ignition-params" class="ignition-params">
-          <p class="off-note" id="ignition-off" data-i18n="ignition_off" hidden>自动点火已关闭，这些设置暂不生效。</p>
-          <div class="grid-3">
-            <label><span data-i18n="start_hour">每日开始（时）</span><input name="ignition.start_hour" type="number" min="0" max="23"></label>
-            <label><span data-i18n="end_hour">每日结束（时）</span><input name="ignition.end_hour" type="number" min="0" max="23"></label>
-            <label><span data-i18n="end_grace">结束后宽限（分钟）</span><input name="ignition.end_grace_minutes" type="number" min="0"></label>
-            <label><span data-i18n="grace">重置后延迟（秒）</span><input name="ignition.grace_seconds" type="number" min="0"></label>
-            <label><span data-i18n="failure_retry">失败重试间隔（秒）</span><input name="ignition.failure_retry_seconds" type="number" min="60"></label>
-            <label><span data-i18n="max_transient">临时错误上限（次）</span><input name="ignition.max_transient_failures" type="number" min="1" max="10"></label>
-          </div>
-          <div class="table-wrap">
-            <table class="services">
-              <thead><tr><th data-i18n="col_service">服务</th><th data-i18n="ignition">自动点火</th><th data-i18n="col_ignition_model">点火模型</th></tr></thead>
-              <tbody id="ignition-rows"></tbody>
-            </table>
-          </div>
-          <p class="hint" data-i18n="ignition_models_hint">选择点火模型需要“高级”中的模型列表 API key。</p>
-        </div>
-      </section>
-
-      <section class="card settings-section">
-        <h2 class="card-title"><span data-i18n="services">服务</span></h2>
-        <div class="checks" id="monitor-rows"></div>
-        <p class="hint" data-i18n="monitor_hint">勾选要监控额度的服务。</p>
       </section>
 
       <section class="card settings-section">
@@ -258,7 +277,14 @@
           <legend><span>Did Codex Reset</span></legend>
           <div class="checks">
             <label class="inline"><input name="codex_reset_updates.enabled" type="checkbox"><span data-i18n="codex_reset_enabled">转发 Did Codex Reset 发布的 Codex 重置信号</span></label>
-            <label class="inline"><input name="codex_reset_updates.notify_current_pending" type="checkbox"><span data-i18n="codex_reset_pending">首次开启时推送当前待生效的排期</span></label>
+            <label class="inline"><input name="codex_reset_updates.notify_current_pending" type="checkbox"><span data-i18n="reset_pending">首次开启时推送当前待生效的排期</span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend><span>Agy Reset</span></legend>
+          <div class="checks">
+            <label class="inline"><input name="agy_reset_updates.enabled" type="checkbox"><span data-i18n="agy_reset_enabled">转发 Agy Reset 发布的 Antigravity 重置信号</span></label>
+            <label class="inline"><input name="agy_reset_updates.notify_current_pending" type="checkbox"><span data-i18n="reset_pending">首次开启时推送当前待生效的排期</span></label>
           </div>
         </fieldset>
         <fieldset>

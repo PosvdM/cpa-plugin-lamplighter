@@ -33,12 +33,16 @@ type probe struct {
 // probes returns the queries around resets that are due at now and the time
 // of the next one, zero when there is none. Every window with a reset time
 // is queried probeOffset before and after its reset, once each, unless a
-// reading at or after that time already exists. probes does not mark
-// anything; runProbes does.
+// reading at or after that time already exists. The windows of a provider
+// the config the engine has does not monitor are left out. probes does not
+// mark anything; runProbes does.
 func (e *Engine) probes(now time.Time) (due []probe, next time.Time) {
 	e.mu.Lock()
 	groups := make([]GroupView, 0, len(e.groups))
 	for _, g := range e.groups {
+		if !e.cfg.Provider(g.Provider).Monitor {
+			continue
+		}
 		snapshot := *g
 		snapshot.Windows = append([]WindowView(nil), g.Windows...)
 		groups = append(groups, snapshot)

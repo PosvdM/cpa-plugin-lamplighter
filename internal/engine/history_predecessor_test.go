@@ -12,6 +12,7 @@ func TestHistoryResetPredecessorOlderThanPointLead(t *testing.T) {
 	for _, unknown := range []bool{false, true} {
 		c := &clock{t: time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)}
 		e, _ := newTestEngine(t, standardHost(c), c)
+		knowGroups(e, "g")
 		from := c.t.Add(-time.Hour).Unix()
 		at := from - 48*3600
 		reset := c.t.Add(time.Hour).Unix()

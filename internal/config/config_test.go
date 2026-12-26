@@ -47,11 +47,11 @@ func TestPartialProviderBlockKeepsDefaults(t *testing.T) {
 }
 
 func TestParseClampsValues(t *testing.T) {
-	cfg, err := Parse([]byte("poll_interval_seconds: 5\nignition:\n  start_hour: 30\n  max_transient_failures: 50\ncodex_reset_updates:\n  poll_seconds: 10\n"))
+	cfg, err := Parse([]byte("poll_interval_seconds: 5\nignition:\n  start_hour: 30\n  max_transient_failures: 50\ncodex_reset_updates:\n  poll_seconds: 10\nagy_reset_updates:\n  poll_seconds: 10\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.PollIntervalSeconds != 60 || cfg.Ignition.StartHour != 23 || cfg.Ignition.MaxTransientFailures != 10 || cfg.CodexResetUpdates.PollSeconds != 300 {
+	if cfg.PollIntervalSeconds != 60 || cfg.Ignition.StartHour != 23 || cfg.Ignition.MaxTransientFailures != 10 || cfg.CodexResetUpdates.PollSeconds != 300 || cfg.AgyResetUpdates.PollSeconds != 300 {
 		t.Fatalf("not clamped: %+v", cfg)
 	}
 	if cfg.Ignition.EndHour != 22 {
@@ -140,16 +140,24 @@ func TestNotificationModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.RecoveryNotify != (WindowModes{FiveHour: RecoveryAfterExhausted, SevenDay: RecoveryAll}) ||
+	if cfg.RecoveryNotify != (WindowModes{FiveHour: RecoveryAfterCritical, SevenDay: RecoveryAll}) ||
 		cfg.ResetReminder != (WindowModes{FiveHour: ReminderOff, SevenDay: ReminderHasRemaining}) {
 		t.Fatalf("default modes: %+v %+v", cfg.RecoveryNotify, cfg.ResetReminder)
 	}
-	cfg, err = Parse([]byte("recovery_notify:\n  five_hour: after_exhausted\n  seven_day: bogus\nreset_reminder:\n  seven_day: has_remaining\n"))
+	cfg, err = Parse([]byte("recovery_notify:\n  five_hour: after_critical\n  seven_day: bogus\nreset_reminder:\n  seven_day: has_remaining\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.RecoveryNotify != (WindowModes{FiveHour: RecoveryAfterExhausted, SevenDay: RecoveryOff}) {
+	if cfg.RecoveryNotify != (WindowModes{FiveHour: RecoveryAfterCritical, SevenDay: RecoveryOff}) {
 		t.Fatalf("recovery_notify %+v", cfg.RecoveryNotify)
+	}
+	// The older after_exhausted mode is read as after_critical.
+	cfg, err = Parse([]byte("recovery_notify:\n  five_hour: after_exhausted\n  seven_day: \" After_Exhausted \"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RecoveryNotify != (WindowModes{FiveHour: RecoveryAfterCritical, SevenDay: RecoveryAfterCritical}) {
+		t.Fatalf("after_exhausted %+v", cfg.RecoveryNotify)
 	}
 	// A key missing from a partial block keeps its default.
 	if cfg.ResetReminder != (WindowModes{FiveHour: ReminderOff, SevenDay: ReminderHasRemaining}) {
@@ -177,7 +185,7 @@ func TestLegacyNotificationSwitches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.RecoveryNotify != (WindowModes{FiveHour: RecoveryAfterExhausted, SevenDay: RecoveryAfterExhausted}) {
+	if cfg.RecoveryNotify != (WindowModes{FiveHour: RecoveryAfterCritical, SevenDay: RecoveryAfterCritical}) {
 		t.Fatalf("the new key wins over the legacy switch: %+v", cfg.RecoveryNotify)
 	}
 	cfg, err = Parse([]byte("notify_recovery: false\nnotify_reset_reminders: false\n"))
@@ -230,5 +238,39 @@ func TestParseAccountWeightsDropsInvalidWeights(t *testing.T) {
 	}
 	if len(cfg.AccountWeights) != 2 || cfg.AccountWeights["a.json"] != 5 || cfg.AccountWeights["b.json"] != 0.5 {
 		t.Fatalf("account weights %v", cfg.AccountWeights)
+	}
+}
+
+// end_grace_minutes, a setting of the ignition hours that the slots
+// replaced, still loads from an older config and is ignored.
+func TestOldEndGraceMinutesIsIgnored(t *testing.T) {
+	cfg, err := Parse([]byte("ignition:\n  enabled: true\n  start_hour: 8\n  end_hour: 21\n  end_grace_minutes: 45\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Ignition.Enabled || cfg.Ignition.StartHour != 8 || cfg.Ignition.EndHour != 21 {
+		t.Fatalf("ignition %+v", cfg.Ignition)
+	}
+}
+
+// grace_seconds is at most MaxGraceSeconds: an ignition planned at a
+// slot plus grace_seconds must go out within the slot's tolerance.
+func TestGraceSecondsIsBounded(t *testing.T) {
+	for in, want := range map[string]int{"900": MaxGraceSeconds, "120": 120} {
+		cfg, err := Parse([]byte("ignition:\n  grace_seconds: " + in + "\n"))
+		if err != nil || cfg.Ignition.GraceSeconds != want {
+			t.Fatalf("%s: grace %d, %v", in, cfg.Ignition.GraceSeconds, err)
+		}
+	}
+}
+
+// Both sites are off by default and are read every 5 minutes at most.
+func TestResetUpdates(t *testing.T) {
+	cfg, err := Parse([]byte("agy_reset_updates:\n  enabled: true\n  poll_seconds: 10\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AgyResetUpdates.Enabled || cfg.AgyResetUpdates.PollSeconds != 300 || !cfg.AgyResetUpdates.NotifyCurrentPending || cfg.CodexResetUpdates.Enabled {
+		t.Fatalf("agy %+v codex %+v", cfg.AgyResetUpdates, cfg.CodexResetUpdates)
 	}
 }

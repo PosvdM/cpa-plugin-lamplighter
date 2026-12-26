@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/config"
@@ -220,7 +221,11 @@ func accountName(note string) string {
 // account gets "#" and its name. An unnamed account gets the masked email,
 // unless it is the only monitored credential of its provider. A named account
 // whose suffix equals that of another account of its provider, such as two
-// accounts with the same name, also gets the masked email.
+// accounts with the same name, also gets the masked email. Accounts of a
+// provider whose suffixes are still the same, such as two unnamed accounts
+// whose email user names end in the same two characters, are told apart by
+// number in the order of their auth indexes: the first keeps its suffix,
+// and the others get "#2", "#3" and so on after it (uniqueSuffixes).
 func (e *Engine) loadCreds(cfg config.Config) ([]*Cred, error) {
 	entries, err := e.host.AuthList()
 	if err != nil {
@@ -275,12 +280,14 @@ func (e *Engine) loadCreds(cfg config.Config) ([]*Cred, error) {
 			cred.Suffix += masked[i]
 		}
 	}
+	uniqueSuffixes(creds)
 	byIndex := make(map[string]*Cred, len(creds))
 	for _, cred := range creds {
 		byIndex[cred.AuthIndex] = cred
 	}
 	e.mu.Lock()
 	e.creds = byIndex
+	e.credsListed = true
 	for key, group := range e.groups {
 		cred, ok := byIndex[group.AuthIndex]
 		if !ok || cred.Provider != group.Provider {
@@ -291,6 +298,40 @@ func (e *Engine) loadCreds(cfg config.Config) ([]*Cred, error) {
 	}
 	e.mu.Unlock()
 	return creds, nil
+}
+
+// uniqueSuffixes numbers the accounts of creds whose provider and suffix
+// are the same: in the order of their auth indexes, the first keeps its
+// suffix, and each other gets "#2", "#3" and so on after it, skipping a
+// suffix another account has.
+func uniqueSuffixes(creds []*Cred) {
+	sorted := slices.Clone(creds)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].AuthIndex < sorted[j].AuthIndex })
+	taken := map[[2]string]bool{}
+	for _, cred := range sorted {
+		taken[[2]string{cred.Provider, cred.Suffix}] = true
+	}
+	seen := map[[2]string]bool{}
+	next := map[[2]string]int{}
+	for _, cred := range sorted {
+		key := [2]string{cred.Provider, cred.Suffix}
+		if !seen[key] {
+			seen[key] = true
+			continue
+		}
+		if next[key] == 0 {
+			next[key] = 1
+		}
+		for {
+			next[key]++
+			suffix := cred.Suffix + "#" + strconv.Itoa(next[key])
+			if !taken[[2]string{cred.Provider, suffix}] {
+				taken[[2]string{cred.Provider, suffix}] = true
+				cred.Suffix = suffix
+				break
+			}
+		}
+	}
 }
 
 // shouldSkipActive reports whether the active query of cred can be skipped at
@@ -320,8 +361,14 @@ func (e *Engine) poll(ctx context.Context, cfg config.Config, slot time.Time, on
 	start := e.now()
 	creds, err := e.loadCreds(cfg)
 	if err != nil {
+		text := "读取凭证列表失败：" + err.Error()
 		e.mu.Lock()
-		e.pollErrs = map[string]string{"": "读取凭证列表失败：" + err.Error()}
+		if onlyAuth == "" {
+			e.pollErrs = map[string]string{"": text}
+		} else {
+			// A round of one account keeps the errors of the others.
+			e.pollErrs[""] = text
+		}
 		e.mu.Unlock()
 		e.logf("warn", "读取凭证列表失败：%v", err)
 		return
@@ -348,6 +395,7 @@ func (e *Engine) poll(ctx context.Context, cfg config.Config, slot time.Time, on
 		e.pollErrs = errs
 		e.lastPoll = e.now()
 	} else {
+		delete(e.pollErrs, "")
 		delete(e.pollErrs, onlyAuth)
 		for key, value := range errs {
 			e.pollErrs[key] = value
@@ -669,11 +717,15 @@ func (e *Engine) applyGroups(ctx context.Context, cfg config.Config, cred *Cred,
 		sort.SliceStable(group.Windows, func(i, j int) bool {
 			return windowOrder(group.Windows[i].Window) < windowOrder(group.Windows[j].Window)
 		})
+		e.noteStartLocked(group, source, now)
 		snapshot := *group
 		snapshot.Windows = append([]WindowView(nil), group.Windows...)
 		changed = append(changed, &snapshot)
 	}
 	e.mu.Unlock()
+	if groupsAppliedHook != nil {
+		groupsAppliedHook()
+	}
 
 	for _, group := range changed {
 		if source == quota.SourceActive {
@@ -691,35 +743,57 @@ func (e *Engine) applyGroups(ctx context.Context, cfg config.Config, cred *Cred,
 				}
 			}
 		}
-		if w, ok := group.fiveHour(); ok {
-			target := e.state.Target(group.Key)
-			startKnown := source == quota.SourcePassive || target.ResetObservation != nil || w.Reset.Sub(now) < quota.FiveHours-2*time.Minute
-			ignite.Observe(target, w.Reset, now, source == quota.SourcePassive)
-			e.mu.Lock()
-			if live := e.groups[group.Key]; live != nil {
-				live.rolling = target.RollingReset
-				live.startKnown = startKnown
-			}
-			e.mu.Unlock()
-		} else if source == quota.SourceActive {
-			if target := e.state.Scheduler[group.Key]; target != nil {
-				target.ResetObservation = nil
-				target.RollingReset = false
-			}
-			e.mu.Lock()
-			if live := e.groups[group.Key]; live != nil {
-				live.startKnown = false
-				live.rolling = false
-			}
-			e.mu.Unlock()
-		}
 		e.recordQuotaTransitions(group, previous[group.Key], now)
 		e.recordSamples(group, source, now)
 		if e.alerts != nil && alerts {
-			e.alerts.ProcessGroup(ctx, e.state, notify.Group{Key: group.Key, Label: group.Label, Windows: group.windows()}, now)
+			e.processAlerts(ctx, cfg, group, now)
 		}
 	}
 	e.dirty = true
+}
+
+// groupsAppliedHook, when set by a test, runs in applyGroups right after
+// the new windows are published, between the locks.
+var groupsAppliedHook func()
+
+// noteStartLocked notes, with engine.mu held, whether the 5-hour window of
+// group, whose windows a reading has just replaced, has started: the
+// rolling and startKnown marks the status and MCP read. They are published
+// in the same lock as the windows, so that a Status in between never pairs
+// a new window with the marks of the old one.
+func (e *Engine) noteStartLocked(group *GroupView, source quota.Source, now time.Time) {
+	if e.state == nil {
+		return
+	}
+	if w, ok := group.fiveHour(); ok {
+		target := e.state.Target(group.Key)
+		// ignite.Observe tells a rolling placeholder only from an earlier
+		// observation with a reset; after one without, a reset 5 hours
+		// away may be either.
+		prev := target.ResetObservation
+		group.startKnown = source == quota.SourcePassive || prev != nil && prev.ResetEpoch != nil || w.Reset.Sub(now) < quota.FiveHours-2*time.Minute
+		ignite.Observe(target, w.Reset, now, source == quota.SourcePassive)
+		group.rolling = target.RollingReset
+		return
+	}
+	if source == quota.SourceActive {
+		if target := e.state.Scheduler[group.Key]; target != nil {
+			target.ResetObservation = nil
+			target.RollingReset = false
+		}
+		group.startKnown = false
+		group.rolling = false
+	}
+}
+
+// processAlerts runs the alerts on the windows of group at now. A group of
+// hidden_groups sends none; see hiddenStretch.
+func (e *Engine) processAlerts(ctx context.Context, cfg config.Config, group *GroupView, now time.Time) {
+	g := notify.Group{Key: group.Key, Label: group.Label, Windows: group.windows(), Hidden: cfg.GroupHidden(group.Provider, group.SourceLabel)}
+	if since, shown, ok := e.hiddenStretch(group.Provider, group.SourceLabel, group.Key, now); ok {
+		g.HiddenSince, g.Shown = since, shown
+	}
+	e.alerts.ProcessGroup(ctx, e.state, g, now)
 }
 
 func windowOrder(w quota.Window) int {
@@ -737,6 +811,8 @@ func windowOrder(w quota.Window) int {
 // recordSamples writes history samples. Active samples are always written.
 // Passive samples are written when the value changes, at most once per
 // minute per window; a newer value inside that minute waits in pendingSamp.
+// A sample counts as written (lastSample) only once the history has it: one
+// whose write fails waits in pendingSamp, and flushSamples writes it again.
 func (e *Engine) recordSamples(group *GroupView, source quota.Source, now time.Time) {
 	var records []store.Record
 	for _, w := range group.Windows {
@@ -768,33 +844,64 @@ func (e *Engine) recordSamples(group *GroupView, source quota.Source, now time.T
 			}
 		}
 		delete(e.pendingSamp, key)
-		e.lastSample[key] = sampleMark{at: now, remaining: record.Remaining, reset: record.Reset}
 		records = append(records, record)
 	}
-	if len(records) > 0 && e.history != nil {
-		if err := e.history.Append(records...); err != nil {
-			e.logf("warn", "写入历史记录失败：%v", err)
+	e.writeSamples(records, now)
+}
+
+// writeSamples writes records, samples timed by their reading, to the
+// history at now. Once written, each counts as the last sample of its
+// window (lastSample); when the write fails, each waits in pendingSamp,
+// unless a newer sample of its window waits there already, and flushSamples
+// writes it again.
+func (e *Engine) writeSamples(records []store.Record, now time.Time) {
+	if len(records) == 0 {
+		return
+	}
+	if e.history == nil {
+		// No history yet, as before openStores: nothing to write to.
+	} else if err := e.history.Append(records...); err != nil {
+		e.logf("warn", "写入历史记录失败，稍后重试：%v", err)
+		for _, record := range records {
+			key := record.Group + "|" + record.Window
+			if _, newer := e.pendingSamp[key]; !newer {
+				e.pendingSamp[key] = record
+			}
 		}
+		return
+	}
+	for _, record := range records {
+		e.lastSample[record.Group+"|"+record.Window] = sampleMark{at: now, remaining: record.Remaining, reset: record.Reset}
 	}
 }
 
-// flushSamples writes pending passive samples whose minute has passed, or
-// all of them when force is set.
+// historyCutoff is the start of the oldest day the history keeps
+// (store.History Prune): a sample before it is not written, as it would
+// make again a day file pruned.
+func historyCutoff(cfg config.Config, now time.Time) time.Time {
+	return now.UTC().Add(-time.Duration(cfg.HistoryRetentionDays) * 24 * time.Hour).Truncate(24 * time.Hour)
+}
+
+// flushSamples writes pending samples whose minute has passed, or all of
+// them when force is set. Each keeps the time of its reading; one before
+// the oldest day the history keeps (historyCutoff) is dropped, so that no
+// pruned day file is made again. Samples whose write fails stay pending
+// (writeSamples).
 func (e *Engine) flushSamples(now time.Time, force bool) {
+	cutoff := historyCutoff(e.config(), now).Unix()
 	var records []store.Record
 	for key, record := range e.pendingSamp {
 		last := e.lastSample[key]
 		if !force && now.Sub(last.at) < time.Minute {
 			continue
 		}
-		record.Time = now.Unix()
-		e.lastSample[key] = sampleMark{at: now, remaining: record.Remaining, reset: record.Reset}
-		records = append(records, record)
 		delete(e.pendingSamp, key)
+		if record.Time < cutoff {
+			continue
+		}
+		records = append(records, record)
 	}
-	if len(records) > 0 && e.history != nil {
-		e.history.Append(records...)
-	}
+	e.writeSamples(records, now)
 }
 
 func absInt64(v int64) int64 {
@@ -804,19 +911,99 @@ func absInt64(v int64) int64 {
 	return v
 }
 
-func (e *Engine) pollResetFeed(ctx context.Context, cfg config.Config) {
-	records, err := notify.FetchResetRecords(ctx, &http.Client{Timeout: cfg.RequestTimeout()}, "cpa-plugin-lamplighter/"+e.version)
+// resetFeed is a site whose reset signals the loop reads and forwards.
+type resetFeed struct {
+	source notify.ResetSource
+	// updates returns the site's settings.
+	updates func(config.Config) config.ResetUpdates
+	// state returns where state.json keeps the site's records.
+	state func(*store.State) **store.ResetFeedState
+	// next is when the site is read next, if its forwarding is on.
+	next time.Time
+}
+
+// resetFeeds returns the sites, each to be read first at next.
+func resetFeeds(next time.Time) []*resetFeed {
+	return []*resetFeed{{
+		source:  notify.DidCodexReset,
+		updates: func(cfg config.Config) config.ResetUpdates { return cfg.CodexResetUpdates },
+		state:   func(st *store.State) **store.ResetFeedState { return &st.CodexReset },
+		next:    next,
+	}, {
+		source:  notify.AgyReset,
+		updates: func(cfg config.Config) config.ResetUpdates { return cfg.AgyResetUpdates },
+		state:   func(st *store.State) **store.ResetFeedState { return &st.AgyReset },
+		next:    next,
+	}}
+}
+
+// nextFeed is when the first of the sites whose forwarding is on is read
+// next, zero when all are off.
+func nextFeed(cfg config.Config, feeds []*resetFeed) time.Time {
+	var next time.Time
+	for _, feed := range feeds {
+		if feed.updates(cfg).Enabled && (next.IsZero() || feed.next.Before(next)) {
+			next = feed.next
+		}
+	}
+	return next
+}
+
+// pollResetFeeds reads the sites that are on and due at now, and forwards
+// their signals. The sites are read at the same time, so that the loop waits
+// for one request timeout at most when none of them answers.
+func (e *Engine) pollResetFeeds(ctx context.Context, cfg config.Config, feeds []*resetFeed, now time.Time) {
+	type reading struct {
+		feed    *resetFeed
+		records []notify.ResetRecord
+		err     error
+	}
+	var due []*reading
+	for _, feed := range feeds {
+		if feed.updates(cfg).Enabled && !now.Before(feed.next) {
+			due = append(due, &reading{feed: feed})
+		}
+	}
+	client, userAgent := &http.Client{Timeout: cfg.RequestTimeout()}, "cpa-plugin-lamplighter/"+e.version
+	var wg sync.WaitGroup
+	for _, r := range due {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				if p := recover(); p != nil {
+					r.err = fmt.Errorf("panic: %v", p)
+				}
+			}()
+			r.records, r.err = notify.FetchResetRecords(ctx, r.feed.source, client, userAgent)
+		}()
+	}
+	wg.Wait()
+	for _, r := range due {
+		e.forwardResetRecords(ctx, cfg, r.feed, r.records, r.err)
+		r.feed.next = alignedAfter(e.now(), time.Duration(r.feed.updates(cfg).PollSeconds)*time.Second)
+	}
+}
+
+// forwardResetRecords sends the news among the records read from feed, or
+// logs the error of reading them.
+func (e *Engine) forwardResetRecords(ctx context.Context, cfg config.Config, feed *resetFeed, records []notify.ResetRecord, err error) {
+	name := feed.source.Name
 	if err != nil {
-		e.logf("warn", "Did Codex Reset 检查失败：%v", err)
+		e.logf("warn", "%s 检查失败：%v", name, err)
 		return
 	}
 	var sender notify.Sender
 	if e.alerts != nil && e.alerts.Sender != nil {
 		sender = recordingSender{e: e, next: e.alerts.Sender}
 	}
-	sent := notify.ProcessResetRecords(ctx, e.state, records, cfg.CodexResetUpdates.NotifyCurrentPending, sender, cfg.Location(), e.language(), e.now())
+	state := feed.state(e.state)
+	if *state == nil {
+		*state = &store.ResetFeedState{}
+	}
+	sent := notify.ProcessResetRecords(ctx, feed.source, *state, records, feed.updates(cfg).NotifyCurrentPending, sender, cfg.Location(), e.language(), e.now())
 	if sent > 0 {
-		e.addEventDetail("info", "codex_reset", "", "Did Codex Reset", fmt.Sprintf("已发送 %d 条通知", sent), fmt.Sprintf("Did Codex Reset：已发送 %d 条通知", sent),
+		e.addEventDetail("info", feed.source.Kind, "", name, fmt.Sprintf("已发送 %d 条通知", sent), fmt.Sprintf("%s：已发送 %d 条通知", name, sent),
 			map[string]string{"count": strconv.Itoa(sent)})
 	}
 	e.dirty = true

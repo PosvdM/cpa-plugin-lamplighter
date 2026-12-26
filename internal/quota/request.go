@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"unicode/utf8"
 )
 
 // Request is one upstream HTTP request.
@@ -46,11 +47,19 @@ type HTTPError struct {
 }
 
 func (e *HTTPError) Error() string {
-	body := e.Body
-	if len(body) > errorTextLength {
-		body = body[:errorTextLength]
+	return fmt.Sprintf("上游 HTTP %d: %s", e.Status, cutText(e.Body, errorTextLength))
+}
+
+// cutText is s cut to at most n bytes on a character boundary, so that a
+// cut does not leave half a UTF-8 character at the end.
+func cutText(s string, n int) string {
+	if len(s) <= n {
+		return s
 	}
-	return fmt.Sprintf("上游 HTTP %d: %s", e.Status, body)
+	for i := 0; i < utf8.UTFMax && n > 0 && !utf8.RuneStart(s[n]); i++ {
+		n--
+	}
+	return s[:n]
 }
 
 // Is makes a 401 response match ErrUnauthorized.

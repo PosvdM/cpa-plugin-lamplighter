@@ -12,6 +12,7 @@ func TestHistoryResetsPreserveRawChangesAndRangePredecessor(t *testing.T) {
 	now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
 	c := &clock{t: now}
 	e, _ := newTestEngine(t, standardHost(c), c)
+	knowGroups(e, "codex:1:gpt", "codex:2:gpt")
 	from := now.Add(-8 * 24 * time.Hour)
 	reset := from.Add(5 * time.Hour).Unix()
 	times := []int64{from.Add(-48 * time.Hour).Unix(), from.Add(-time.Hour).Unix(), from.Unix() + 1, from.Unix() + 2, from.Unix() + 3, from.Unix() + 4, from.Unix() + 5, from.Unix() + 6}
@@ -56,6 +57,7 @@ func TestHistoryResetsPreserveRawChangesAndRangePredecessor(t *testing.T) {
 func TestHistoryResetsIncludeUnknownStateAtRangeStart(t *testing.T) {
 	c := &clock{t: time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)}
 	e, _ := newTestEngine(t, standardHost(c), c)
+	knowGroups(e, "g")
 	from := c.t.Add(-time.Hour).Unix()
 	e.history.Append(
 		store.Record{Kind: "s", Time: from - 100, Group: "g", Window: "five-hour", Reset: from + 1000},

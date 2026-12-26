@@ -11,6 +11,7 @@ import (
 func TestHistoryShortRangeStreamsResetPredecessorAndUnorderedSamples(t *testing.T) {
 	c := &clock{t: time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)}
 	e, _ := newTestEngine(t, standardHost(c), c)
+	knowGroups(e, "g")
 	from := c.t.Add(-time.Hour).Unix()
 	reset := c.t.Add(time.Hour).Unix()
 	old := c.t.Add(-40 * 24 * time.Hour).Unix()

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -40,7 +41,6 @@ type Ignition struct {
 	Enabled                  bool `yaml:"enabled" json:"enabled"`
 	StartHour                int  `yaml:"start_hour" json:"start_hour"`
 	EndHour                  int  `yaml:"end_hour" json:"end_hour"`
-	EndGraceMinutes          int  `yaml:"end_grace_minutes" json:"end_grace_minutes"`
 	GraceSeconds             int  `yaml:"grace_seconds" json:"grace_seconds"`
 	FailureRetrySeconds      int  `yaml:"failure_retry_seconds" json:"failure_retry_seconds"`
 	MaxTransientFailures     int  `yaml:"max_transient_failures" json:"max_transient_failures"`
@@ -48,8 +48,8 @@ type Ignition struct {
 	PostSuccessHoldSeconds   int  `yaml:"post_success_hold_seconds" json:"post_success_hold_seconds"`
 }
 
-// CodexResetUpdates controls forwarding of Did Codex Reset signals.
-type CodexResetUpdates struct {
+// ResetUpdates controls forwarding of the reset signals of one site.
+type ResetUpdates struct {
 	Enabled              bool `yaml:"enabled" json:"enabled"`
 	PollSeconds          int  `yaml:"poll_seconds" json:"poll_seconds"`
 	NotifyCurrentPending bool `yaml:"notify_current_pending" json:"notify_current_pending"`
@@ -61,8 +61,11 @@ const (
 	RecoveryOff = "off"
 	// RecoveryAll notifies every time a window resets.
 	RecoveryAll = "all"
-	// RecoveryAfterExhausted notifies when a window resets after it was used up.
-	RecoveryAfterExhausted = "after_exhausted"
+	// RecoveryAfterCritical notifies when a window resets after its remaining
+	// quota fell to critical_threshold in the cycle that ended.
+	RecoveryAfterCritical = "after_critical"
+	// recoveryAfterExhausted is an older mode, read as RecoveryAfterCritical.
+	recoveryAfterExhausted = "after_exhausted"
 )
 
 // Reset reminder modes.
@@ -89,6 +92,60 @@ func (m WindowModes) For(sevenDay bool) string {
 		return m.SevenDay
 	}
 	return m.FiveHour
+}
+
+// WindowHours holds lists of hours for 5-hour windows and for 7-day
+// windows.
+type WindowHours struct {
+	FiveHour []float64 `yaml:"five_hour" json:"five_hour"`
+	SevenDay []float64 `yaml:"seven_day" json:"seven_day"`
+}
+
+// For returns the hours for a 7-day window when sevenDay is true and for a
+// 5-hour window otherwise.
+func (h WindowHours) For(sevenDay bool) []float64 {
+	if sevenDay {
+		return h.SevenDay
+	}
+	return h.FiveHour
+}
+
+// Limits and defaults of reset_reminder_hours. A reminder must come before
+// the reset and after the window started, so the hours stay inside the
+// window with half an hour or an hour to spare on each side.
+const (
+	MaxReminderHours = 3
+	minFiveHourLead  = 0.5
+	maxFiveHourLead  = 4.5
+	minSevenDayLead  = 1
+	maxSevenDayLead  = 167
+)
+
+// DefaultResetReminderHours returns the default of reset_reminder_hours.
+func DefaultResetReminderHours() WindowHours {
+	return WindowHours{FiveHour: []float64{1}, SevenDay: []float64{24}}
+}
+
+// reminderHours limits hours to [minimum, maximum], drops values that are
+// not finite and duplicates, and keeps the MaxReminderHours largest, largest
+// first. An empty result yields fallback.
+func reminderHours(hours []float64, minimum, maximum float64, fallback []float64) []float64 {
+	out := make([]float64, 0, len(hours))
+	for _, h := range hours {
+		if !math.IsNaN(h) && !math.IsInf(h, 0) {
+			out = append(out, math.Max(minimum, math.Min(h, maximum)))
+		}
+	}
+	if len(out) == 0 {
+		return fallback
+	}
+	// Sorted first, so that removing duplicates compares neighbors only.
+	sort.Sort(sort.Reverse(sort.Float64Slice(out)))
+	out = slices.Compact(out)
+	if len(out) > MaxReminderHours {
+		out = out[:MaxReminderHours]
+	}
+	return out
 }
 
 // Webhook is a user-defined HTTP endpoint that receives every notification.
@@ -123,6 +180,9 @@ type Config struct {
 	// key is absent.
 	LegacyNotifyRecovery *bool `yaml:"notify_recovery,omitempty" json:"-"`
 	LegacyResetReminders *bool `yaml:"notify_reset_reminders,omitempty" json:"-"`
+	// ResetReminderHours lists how many hours before a reset the reset
+	// reminder is sent, up to MaxReminderHours per window kind.
+	ResetReminderHours WindowHours `yaml:"reset_reminder_hours" json:"reset_reminder_hours"`
 	// Timezone is an IANA name such as Asia/Shanghai. When both Timezone and
 	// TimezoneOffsetHours are empty, the plugin uses the time zone of the CPA
 	// process.
@@ -142,9 +202,11 @@ type Config struct {
 	MCPKey     string `yaml:"mcp_key" json:"mcp_key,omitempty"`
 	MCPKeySet  bool   `yaml:"-" json:"mcp_key_set"`
 
-	Ignition          Ignition            `yaml:"ignition" json:"ignition"`
-	Providers         map[string]Provider `yaml:"providers" json:"providers"`
-	CodexResetUpdates CodexResetUpdates   `yaml:"codex_reset_updates" json:"codex_reset_updates"`
+	Ignition  Ignition            `yaml:"ignition" json:"ignition"`
+	Providers map[string]Provider `yaml:"providers" json:"providers"`
+	// CodexResetUpdates forwards Did Codex Reset, AgyResetUpdates Agy Reset.
+	CodexResetUpdates ResetUpdates `yaml:"codex_reset_updates" json:"codex_reset_updates"`
+	AgyResetUpdates   ResetUpdates `yaml:"agy_reset_updates" json:"agy_reset_updates"`
 
 	HistoryRetentionDays int    `yaml:"history_retention_days" json:"history_retention_days"`
 	DataDir              string `yaml:"data_dir" json:"data_dir"`
@@ -155,6 +217,11 @@ type Config struct {
 	// RememberChartExpanded makes the page keep the expanded multi-account
 	// groups of the chart in the browser and restore them when it opens.
 	RememberChartExpanded bool `yaml:"remember_chart_expanded" json:"remember_chart_expanded"`
+
+	// HiddenGroups lists the quota groups the page does not show and that
+	// send no quota notifications, as GroupID gives them, such as
+	// "antigravity|Claude / GPT". They are still queried and recorded.
+	HiddenGroups []string `yaml:"hidden_groups,omitempty" json:"hidden_groups,omitempty"`
 
 	// AccountWeights maps a credential file name to the weight of the account
 	// in the total of several accounts on the page. Accounts without one use
@@ -190,8 +257,9 @@ func Default() Config {
 		NoticeThreshold:       50,
 		LowThreshold:          20,
 		CriticalThreshold:     10,
-		RecoveryNotify:        WindowModes{FiveHour: RecoveryAfterExhausted, SevenDay: RecoveryAll},
+		RecoveryNotify:        WindowModes{FiveHour: RecoveryAfterCritical, SevenDay: RecoveryAll},
 		ResetReminder:         WindowModes{FiveHour: ReminderOff, SevenDay: ReminderHasRemaining},
+		ResetReminderHours:    DefaultResetReminderHours(),
 		PollIntervalSeconds:   300,
 		RequestTimeoutSeconds: 20,
 		PassiveSkipSeconds:    60,
@@ -202,7 +270,6 @@ func Default() Config {
 			Enabled:                  true,
 			StartHour:                7,
 			EndHour:                  22,
-			EndGraceMinutes:          30,
 			GraceSeconds:             3,
 			FailureRetrySeconds:      300,
 			MaxTransientFailures:     3,
@@ -210,7 +277,12 @@ func Default() Config {
 			PostSuccessHoldSeconds:   60,
 		},
 		Providers: defaults,
-		CodexResetUpdates: CodexResetUpdates{
+		CodexResetUpdates: ResetUpdates{
+			Enabled:              false,
+			PollSeconds:          300,
+			NotifyCurrentPending: true,
+		},
+		AgyResetUpdates: ResetUpdates{
 			Enabled:              false,
 			PollSeconds:          300,
 			NotifyCurrentPending: true,
@@ -288,6 +360,18 @@ func providerKeyRank(name string) int {
 	return 0
 }
 
+// MaxGraceSeconds bounds ignition.grace_seconds: an ignition is planned
+// at a slot plus grace_seconds, and must go out within the slot's
+// tolerance of 10 minutes less the minute left for the request
+// (ignite.SendMargin).
+const MaxGraceSeconds = 300
+
+// MaxIgnitionWaitSeconds caps post_success_hold_seconds and
+// failure_retry_seconds at a day. Ignition fires at most once per slot,
+// so a longer wait means nothing, and a very long one would make
+// ignite.Schedule walk through years of slots or overflow time.Duration.
+const MaxIgnitionWaitSeconds = 86400
+
 func clamp(value, minimum, maximum int) int {
 	if value < minimum {
 		return minimum
@@ -308,6 +392,15 @@ func mode(value string, allowed ...string) string {
 		}
 	}
 	return allowed[0]
+}
+
+// recoveryMode returns the recovery notification mode of value, reading
+// the older after_exhausted as after_critical.
+func recoveryMode(value string) string {
+	if strings.EqualFold(strings.TrimSpace(value), recoveryAfterExhausted) {
+		return RecoveryAfterCritical
+	}
+	return mode(value, RecoveryOff, RecoveryAll, RecoveryAfterCritical)
 }
 
 func (c *Config) normalize() {
@@ -349,7 +442,7 @@ func (c *Config) normalize() {
 	}
 	c.DataDir = strings.TrimSpace(c.DataDir)
 	c.Timezone = strings.TrimSpace(c.Timezone)
-	if c.TimezoneOffsetHours != nil && (*c.TimezoneOffsetHours < -14 || *c.TimezoneOffsetHours > 14) {
+	if c.TimezoneOffsetHours != nil && !(*c.TimezoneOffsetHours >= -14 && *c.TimezoneOffsetHours <= 14) {
 		c.TimezoneOffsetHours = nil
 	}
 	c.PollIntervalSeconds = clamp(c.PollIntervalSeconds, 60, 0)
@@ -358,22 +451,37 @@ func (c *Config) normalize() {
 	c.PassiveSkipMaxMinutes = clamp(c.PassiveSkipMaxMinutes, 0, 0)
 	c.Ignition.StartHour = clamp(c.Ignition.StartHour, 0, 23)
 	c.Ignition.EndHour = clamp(c.Ignition.EndHour, 0, 23)
-	c.Ignition.EndGraceMinutes = clamp(c.Ignition.EndGraceMinutes, 0, 0)
-	c.Ignition.GraceSeconds = clamp(c.Ignition.GraceSeconds, 0, 0)
-	c.Ignition.FailureRetrySeconds = clamp(c.Ignition.FailureRetrySeconds, 60, 0)
+	if c.Ignition.GraceSeconds > MaxGraceSeconds {
+		log.Printf("lamplighter: ignition.grace_seconds %d is above %d, using %d", c.Ignition.GraceSeconds, MaxGraceSeconds, MaxGraceSeconds)
+	}
+	c.Ignition.GraceSeconds = clamp(c.Ignition.GraceSeconds, 0, MaxGraceSeconds)
+	for _, wait := range []struct {
+		name  string
+		value *int
+	}{{"failure_retry_seconds", &c.Ignition.FailureRetrySeconds}, {"post_success_hold_seconds", &c.Ignition.PostSuccessHoldSeconds}} {
+		if *wait.value > MaxIgnitionWaitSeconds {
+			log.Printf("lamplighter: ignition.%s %d is above %d, using %d", wait.name, *wait.value, MaxIgnitionWaitSeconds, MaxIgnitionWaitSeconds)
+		}
+	}
+	c.Ignition.FailureRetrySeconds = clamp(c.Ignition.FailureRetrySeconds, 60, MaxIgnitionWaitSeconds)
 	c.Ignition.MaxTransientFailures = clamp(c.Ignition.MaxTransientFailures, 1, 10)
 	c.Ignition.FailureBackoffMultiplier = clamp(c.Ignition.FailureBackoffMultiplier, 1, 10)
-	c.Ignition.PostSuccessHoldSeconds = clamp(c.Ignition.PostSuccessHoldSeconds, 15, 0)
+	c.Ignition.PostSuccessHoldSeconds = clamp(c.Ignition.PostSuccessHoldSeconds, 15, MaxIgnitionWaitSeconds)
 	c.CodexResetUpdates.PollSeconds = clamp(c.CodexResetUpdates.PollSeconds, 300, 0)
+	c.AgyResetUpdates.PollSeconds = clamp(c.AgyResetUpdates.PollSeconds, 300, 0)
 	c.HistoryRetentionDays = clamp(c.HistoryRetentionDays, 1, 365)
-	c.RecoveryNotify.FiveHour = mode(c.RecoveryNotify.FiveHour, RecoveryOff, RecoveryAll, RecoveryAfterExhausted)
-	c.RecoveryNotify.SevenDay = mode(c.RecoveryNotify.SevenDay, RecoveryOff, RecoveryAll, RecoveryAfterExhausted)
+	c.RecoveryNotify.FiveHour = recoveryMode(c.RecoveryNotify.FiveHour)
+	c.RecoveryNotify.SevenDay = recoveryMode(c.RecoveryNotify.SevenDay)
 	c.ResetReminder.FiveHour = mode(c.ResetReminder.FiveHour, ReminderOff, ReminderAll, ReminderHasRemaining)
 	c.ResetReminder.SevenDay = mode(c.ResetReminder.SevenDay, ReminderOff, ReminderAll, ReminderHasRemaining)
+	hours := DefaultResetReminderHours()
+	c.ResetReminderHours.FiveHour = reminderHours(c.ResetReminderHours.FiveHour, minFiveHourLead, maxFiveHourLead, hours.FiveHour)
+	c.ResetReminderHours.SevenDay = reminderHours(c.ResetReminderHours.SevenDay, minSevenDayLead, maxSevenDayLead, hours.SevenDay)
 	for name, provider := range c.Providers {
 		provider.Model = strings.TrimSpace(provider.Model)
 		c.Providers[name] = provider
 	}
+	c.HiddenGroups = hiddenGroups(c.HiddenGroups)
 	// A weight must be a positive finite number; others are dropped, so the
 	// account uses the default of its plan.
 	for name, weight := range c.AccountWeights {
@@ -397,6 +505,31 @@ func (c Config) Location() *time.Location {
 		return time.FixedZone(fmt.Sprintf("UTC%+g", hours), int(hours*3600))
 	}
 	return time.Local
+}
+
+// GroupID identifies the quota group sourceLabel of provider across its
+// accounts, as in hidden_groups and the page's expanded groups, such as
+// "antigravity|Claude / GPT".
+func GroupID(provider, sourceLabel string) string {
+	return provider + "|" + sourceLabel
+}
+
+// hiddenGroups trims the entries of hidden_groups and drops empty ones and
+// duplicates, keeping the first.
+func hiddenGroups(ids []string) []string {
+	var out []string
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// GroupHidden reports whether hidden_groups lists the quota group
+// sourceLabel of provider.
+func (c Config) GroupHidden(provider, sourceLabel string) bool {
+	return sourceLabel != "" && slices.Contains(c.HiddenGroups, GroupID(provider, sourceLabel))
 }
 
 // Provider returns the settings for provider, falling back to its defaults.

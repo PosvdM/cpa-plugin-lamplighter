@@ -109,7 +109,7 @@ func TestMCPAccountLabelsAndFilters(t *testing.T) {
 }
 
 func TestMCPToolsMaskEmailsAndFilterAccounts(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	e, _ := newTestEngine(t, standardHost(c), c)
 	if _, err := e.loadCreds(e.config()); err != nil {
 		t.Fatal(err)
@@ -264,7 +264,7 @@ func TestMCPToolsMaskUnusualEmails(t *testing.T) {
 		{"unknown unicode", "owner@example.com", "other@example.net", "备用 用户名@例子.公司 <ghost@[IPv6:2001:db8::2]>", "备用 ***户名 ***st"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+			c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 			e, _ := newTestEngine(t, standardHost(c), c)
 			if _, err := e.loadCreds(e.config()); err != nil {
 				t.Fatal(err)
@@ -336,7 +336,7 @@ func TestMCPToolsMaskUnusualEmails(t *testing.T) {
 }
 
 func TestMCPCurrentAndRetiredAccountIsolation(t *testing.T) {
-	c := &clock{t: time.Date(2026, 10, 4, 10, 0, 0, 0, shanghai)}
+	c := &clock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, shanghai)}
 	e, _ := newTestEngine(t, standardHost(c), c)
 	if _, err := e.loadCreds(e.config()); err != nil {
 		t.Fatal(err)

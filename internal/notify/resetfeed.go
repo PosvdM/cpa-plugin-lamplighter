@@ -3,9 +3,9 @@ package notify
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"sort"
@@ -16,8 +16,46 @@ import (
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/store"
 )
 
-// DidCodexResetURL lists the latest Did Codex Reset records.
-const DidCodexResetURL = "https://didcodexreset.com/openapi/v1/records?kind=all&page=1&pageSize=10"
+// ResetSource is a site that publishes reset signals. Did Codex Reset and
+// Agy Reset are built on the same program and answer in the same format.
+type ResetSource struct {
+	// Name is the site's name.
+	Name string
+	// Product is whose quota the site follows, as notifications call it.
+	Product string
+	// RecordsURL lists the latest records.
+	RecordsURL string
+	// Kind is the kind of its notifications (Message.Kind) and of the event
+	// recorded after they are sent.
+	Kind string
+	// historyURL is the page of one record by notification language, with
+	// the record's announcedAt in Unix milliseconds.
+	historyURL map[string]string
+}
+
+// The sites whose signals can be forwarded.
+var (
+	DidCodexReset = ResetSource{
+		Name:       "Did Codex Reset",
+		Product:    "Codex",
+		RecordsURL: "https://didcodexreset.com/openapi/v1/records?kind=all&page=1&pageSize=10",
+		Kind:       KindCodexReset,
+		historyURL: map[string]string{
+			LangZH: "https://didcodexreset.com/zh/history/%d.html",
+			LangEN: "https://didcodexreset.com/history/%d.html",
+		},
+	}
+	AgyReset = ResetSource{
+		Name:       "Agy Reset",
+		Product:    "Antigravity",
+		RecordsURL: "https://agyreset.com/openapi/v1/records?kind=all&page=1&pageSize=10",
+		Kind:       KindAgyReset,
+		historyURL: map[string]string{
+			LangZH: "https://agyreset.com/zh/history/%d",
+			LangEN: "https://agyreset.com/history/%d",
+		},
+	}
+)
 
 const maxSeenKeys = 100
 
@@ -26,7 +64,17 @@ const maxSeenKeys = 100
 // post repeating a sent schedule is not taken for a change.
 const contentLayout = "01/02 15:04"
 
-// ResetRecord is one Did Codex Reset record.
+// historyPage is the page of the record announced at t, in Chinese when the
+// site has none in lang.
+func (s ResetSource) historyPage(t time.Time, lang string) string {
+	format, ok := s.historyURL[lang]
+	if !ok {
+		format = s.historyURL[LangZH]
+	}
+	return fmt.Sprintf(format, t.UnixMilli())
+}
+
+// ResetRecord is one record of a ResetSource.
 type ResetRecord map[string]any
 
 func (r ResetRecord) str(key string) string {
@@ -36,9 +84,9 @@ func (r ResetRecord) str(key string) string {
 	return ""
 }
 
-// FetchResetRecords reads the latest records.
-func FetchResetRecords(ctx context.Context, client *http.Client, userAgent string) ([]ResetRecord, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, DidCodexResetURL, nil)
+// FetchResetRecords reads the latest records of src.
+func FetchResetRecords(ctx context.Context, src ResetSource, client *http.Client, userAgent string) ([]ResetRecord, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src.RecordsURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -52,9 +100,12 @@ func FetchResetRecords(ctx context.Context, client *http.Client, userAgent strin
 		return nil, err
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Did Codex Reset HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("%s HTTP %d", src.Name, resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("读取 %s 的响应失败: %w", src.Name, err)
 	}
 	var payload struct {
 		OK   bool `json:"ok"`
@@ -63,7 +114,7 @@ func FetchResetRecords(ctx context.Context, client *http.Client, userAgent strin
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil || !payload.OK {
-		return nil, errors.New("Did Codex Reset API 返回异常")
+		return nil, fmt.Errorf("%s API 返回异常", src.Name)
 	}
 	var out []ResetRecord
 	for _, item := range payload.Data.Items {
@@ -85,6 +136,35 @@ func stringList(value any) []string {
 	return out
 }
 
+// scopeModels returns the models a record's scope names: the scope itself,
+// such as gemini or all_models, or the IDs of named models. It is empty when
+// the site does not know them, and for Did Codex Reset, whose records have no
+// models.
+func scopeModels(scope map[string]any) []string {
+	value, _ := scope["modelScope"].(string)
+	switch value = strings.ToLower(strings.TrimSpace(value)); value {
+	case "", "unknown":
+		return nil
+	case "named":
+		return stringList(scope["modelIds"])
+	}
+	return []string{value}
+}
+
+// modelsKey is the part of a record's or an event's key that tells its
+// models, empty when they are not known.
+func modelsKey(scope map[string]any) string {
+	models := scopeModels(scope)
+	if len(models) == 0 {
+		return ""
+	}
+	for i := range models {
+		models[i] = strings.ToLower(models[i])
+	}
+	sort.Strings(models)
+	return "|" + strings.Join(models, ",")
+}
+
 // RecordKey identifies a record across polls. Manual records can change their
 // ID while describing the same event, so they are keyed by content.
 func RecordKey(r ResetRecord) string {
@@ -101,7 +181,7 @@ func RecordKey(r ResetRecord) string {
 		r.str("kind"), r.str("resetType"), r.str("announcedAt"), r.str("effectiveAt"),
 		r.str("completedAt"), r.str("scheduleState"), strings.Join(plans, ","), strings.Join(windows, ","),
 	}
-	return "manual:" + strings.Join(parts, "|")
+	return "manual:" + strings.Join(parts, "|") + modelsKey(scope)
 }
 
 func isSchedule(r ResetRecord) bool {
@@ -151,7 +231,7 @@ func eventKey(r ResetRecord) string {
 		sort.Strings(items)
 		lists = append(lists, strings.Join(items, ","))
 	}
-	return "event:" + strings.ToLower(r.str("resetType")) + "|" + start.UTC().Format(time.RFC3339) + "|" + strings.Join(lists, "|")
+	return "event:" + strings.ToLower(r.str("resetType")) + "|" + start.UTC().Format(time.RFC3339) + "|" + strings.Join(lists, "|") + modelsKey(scope)
 }
 
 // notifiable reports whether a record is still news. Only pending schedules
@@ -172,7 +252,7 @@ func notifiable(r ResetRecord, now time.Time) bool {
 }
 
 // superseded reports whether another notifiable post in records announces
-// the same scheduled reset and comes later. Did Codex Reset shows the latest
+// the same scheduled reset and comes later. The sites show the latest
 // post for a window, so only that one is sent. Posts with the same announcedAt
 // are ordered by RecordKey, so exactly one of them is sent.
 func superseded(r ResetRecord, records []ResetRecord, now time.Time) bool {
@@ -194,7 +274,7 @@ func superseded(r ResetRecord, records []ResetRecord, now time.Time) bool {
 	return false
 }
 
-// scheduleText formats when a scheduled reset is expected with format. A
+// scheduleText formats when a scheduled reset is expected, in loc. A
 // date-level window is shown as its start and end; a deadline shows only its
 // end.
 func scheduleText(r ResetRecord, format func(time.Time) string, lang string) string {
@@ -232,8 +312,11 @@ func scopeLabel(scope any, lang string) string {
 	var out []string
 	for _, plan := range plans {
 		plan = strings.ToLower(plan)
-		if plan == "all" {
+		switch plan {
+		case "all":
 			return T(lang, "plans_all")
+		case "unknown":
+			continue
 		}
 		if name, ok := names[plan]; ok {
 			out = append(out, name)
@@ -244,15 +327,33 @@ func scopeLabel(scope any, lang string) string {
 	return strings.Join(out, " · ")
 }
 
-// ResetMessage builds the notification for one record, with its times in
-// loc (FormatTime).
-func ResetMessage(r ResetRecord, loc *time.Location, lang string) Message {
-	return resetMessage(r, func(t time.Time) string { return FormatTime(t, loc, lang) }, lang)
+// modelsLabel names the models a reset applies to, empty when they are not
+// known.
+func modelsLabel(scope any, lang string) string {
+	m, _ := scope.(map[string]any)
+	models := scopeModels(m)
+	for i, model := range models {
+		switch strings.ToLower(model) {
+		case "all_models":
+			models[i] = T(lang, "models_all")
+		case "third_party":
+			models[i] = T(lang, "models_third_party")
+		case "gemini":
+			models[i] = "Gemini"
+		}
+	}
+	return strings.Join(models, " · ")
+}
+
+// ResetMessage builds the notification for one record of src, with its times
+// in loc (FormatTime).
+func ResetMessage(src ResetSource, r ResetRecord, loc *time.Location, lang string) Message {
+	return resetMessage(src, r, func(t time.Time) string { return FormatTime(t, loc, lang) }, lang)
 }
 
 // resetMessage builds the notification for one record, with its times
 // formatted by format.
-func resetMessage(r ResetRecord, format func(time.Time) string, lang string) Message {
+func resetMessage(src ResetSource, r ResetRecord, format func(time.Time) string, lang string) Message {
 	resetType := resetTypeLabel(r.str("resetType"), lang)
 	confidence := ""
 	if value, ok := r["confidence"].(float64); ok {
@@ -269,7 +370,7 @@ func resetMessage(r ResetRecord, format func(time.Time) string, lang string) Mes
 	var title string
 	var lines []string
 	if isSchedule(r) {
-		title = T(lang, "reset_scheduled", resetType)
+		title = T(lang, "reset_scheduled", src.Product, resetType)
 		if text := scheduleText(r, format, lang); text != "" {
 			lines = append(lines, T(lang, "line_expected", text))
 		}
@@ -278,7 +379,7 @@ func resetMessage(r ResetRecord, format func(time.Time) string, lang string) Mes
 		if r.str("resetType") == "banked" {
 			done = "reset_credited"
 		}
-		title = T(lang, done, resetType)
+		title = T(lang, done, src.Product, resetType)
 		if text := formatTime(r.str("effectiveAt"), r.str("completedAt"), r.str("announcedAt")); text != "" {
 			lines = append(lines, T(lang, "line_time", text))
 		}
@@ -289,41 +390,47 @@ func resetMessage(r ResetRecord, format func(time.Time) string, lang string) Mes
 	if scope := scopeLabel(r["scope"], lang); scope != "" {
 		lines = append(lines, T(lang, "line_scope", scope))
 	}
+	if models := modelsLabel(r["scope"], lang); models != "" {
+		lines = append(lines, T(lang, "line_models", models))
+	}
 	body := strings.Join(lines, "\n")
 	if body == "" {
-		body = T(lang, "reset_signal")
+		body = T(lang, "reset_signal", src.Name)
 	}
-	msg := Message{Kind: KindCodexReset, Title: title, Body: body, Level: LevelActive}
+	msg := Message{Kind: src.Kind, Title: title, Body: body, Level: LevelActive}
 	if announced := quota.ParseTime(r.str("announcedAt")); !announced.IsZero() {
-		msg.JumpURL = T(lang, "reset_history_link", announced.UnixMilli())
+		msg.JumpURL = src.historyPage(announced, lang)
 	}
 	return msg
 }
 
-// eventContent is what a schedule notification says, independent of the
-// plugin time zone and language.
-func eventContent(r ResetRecord) string {
-	return resetMessage(r, func(t time.Time) string { return t.UTC().Format(contentLayout) }, LangEN).Body
+// eventContent is what a schedule notification says of the schedule's time
+// and confidence, independent of the plugin time zone and language. The
+// scope is left out: eventKey holds it, so posts about one schedule can
+// differ only in how they write it.
+func eventContent(src ResetSource, r ResetRecord) string {
+	r = maps.Clone(r)
+	delete(r, "scope")
+	return resetMessage(src, r, func(t time.Time) string { return t.UTC().Format(contentLayout) }, LangEN).Body
 }
 
 // isUpdate reports whether r changes a schedule that was already sent: it is
 // a later post and the notification would say something different.
-func isUpdate(r ResetRecord, prev store.SentEvent) bool {
-	return quota.ParseTime(r.str("announcedAt")).Unix() > prev.AnnouncedAt && eventContent(r) != prev.Content
+func isUpdate(src ResetSource, r ResetRecord, prev store.SentEvent) bool {
+	// Versions up to 0.8.8 end the content with a line of the plans.
+	content, _, _ := strings.Cut(prev.Content, "\nPlans: ")
+	return quota.ParseTime(r.str("announcedAt")).Unix() > prev.AnnouncedAt && eventContent(src, r) != content
 }
 
-// ProcessResetRecords sends notifications for unseen records and returns how
-// many were sent. On the first run only the current pending schedule is sent
-// (when notifyPending is set); older records are marked as seen. Records that
+// ProcessResetRecords sends notifications for unseen records of src and
+// returns how many were sent; root is what was seen and sent of src before.
+// On the first run only the current pending schedule is sent (when
+// notifyPending is set); older records are marked as seen. Records that
 // are no longer news, schedules superseded by a later post about the same
 // window, and posts that repeat a schedule already sent are marked as seen
 // without a notification. A later post that changes a sent schedule is sent as
 // an update.
-func ProcessResetRecords(ctx context.Context, st *store.State, records []ResetRecord, notifyPending bool, sender Sender, loc *time.Location, lang string, now time.Time) int {
-	if st.CodexReset == nil {
-		st.CodexReset = &store.CodexResetState{}
-	}
-	root := st.CodexReset
+func ProcessResetRecords(ctx context.Context, src ResetSource, root *store.ResetFeedState, records []ResetRecord, notifyPending bool, sender Sender, loc *time.Location, lang string, now time.Time) int {
 	seen := map[string]bool{}
 	for _, key := range root.SeenKeys {
 		seen[key] = true
@@ -357,7 +464,7 @@ func ProcessResetRecords(ctx context.Context, st *store.State, records []ResetRe
 				continue
 			}
 			prev, sentBefore := sentEvents[eventKey(r)]
-			if notifiable(r, now) && !superseded(r, records, now) && (!sentBefore || isUpdate(r, prev)) {
+			if notifiable(r, now) && !superseded(r, records, now) && (!sentBefore || isUpdate(src, r, prev)) {
 				candidates = append(candidates, r)
 			} else {
 				seen[RecordKey(r)] = true
@@ -372,15 +479,15 @@ func ProcessResetRecords(ctx context.Context, st *store.State, records []ResetRe
 			break
 		}
 		key := eventKey(r)
-		msg := ResetMessage(r, loc, lang)
+		msg := ResetMessage(src, r, loc, lang)
 		if _, ok := sentEvents[key]; ok && key != "" {
-			msg.Title = T(lang, "reset_rescheduled", resetTypeLabel(r.str("resetType"), lang))
+			msg.Title = T(lang, "reset_rescheduled", src.Product, resetTypeLabel(r.str("resetType"), lang))
 		}
 		if err := sender.Send(ctx, msg); err == nil {
 			seen[RecordKey(r)] = true
 			if key != "" {
 				newEvents = append(newEvents, store.SentEvent{
-					Key: key, AnnouncedAt: quota.ParseTime(r.str("announcedAt")).Unix(), Content: eventContent(r),
+					Key: key, AnnouncedAt: quota.ParseTime(r.str("announcedAt")).Unix(), Content: eventContent(src, r),
 				})
 			}
 			sent++

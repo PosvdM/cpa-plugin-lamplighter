@@ -9,10 +9,18 @@ import (
 	"time"
 
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/host"
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/redact"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 const ignitionOutputWindow = 2 * time.Second
+
+// sentResponse is the response of an ignition request and when the request
+// was handed to CPA.
+type sentResponse struct {
+	pluginapi.HostModelExecutionResponse
+	sentAt time.Time
+}
 
 // streamEnd gives the reader and watchdog a single terminal owner. Closing done
 // publishes the result; a late deadline, cancellation or panic cannot replace it.
@@ -100,7 +108,7 @@ func watchStream(ctx context.Context, stop <-chan struct{}, first <-chan time.Ti
 // executeStream retains headers for quota confirmation. A deliberate cutoff
 // returns no execution error, so it cannot cause a model fallback. It does not
 // establish ignition success: the caller must still confirm the quota window.
-func (e *Engine) executeStream(ctx context.Context, t target, req pluginapi.HostModelExecutionRequest, outputWindow time.Duration) (resp pluginapi.HostModelExecutionResponse, err error) {
+func (e *Engine) executeStream(ctx context.Context, t target, req pluginapi.HostModelExecutionRequest, outputWindow time.Duration) (resp sentResponse, err error) {
 	started := time.Now()
 	correlation := rand.Text()
 	var firstOutput time.Time
@@ -123,7 +131,7 @@ func (e *Engine) executeStream(ctx context.Context, t target, req pluginapi.Host
 			"event": "ignition_stream", "provider": t.group.Provider,
 			"model": req.Model, "auth_index": t.group.AuthIndex,
 			"correlation_id": correlation, "stream_id": streamID,
-			"reply": capture.reply.String(), "reply_truncated": capture.replyChars > replyLimit,
+			"reply": redact.Text(capture.reply.String()), "reply_truncated": capture.replyChars > replyLimit,
 			"output_received": capture.output, "usage": capture.usage, "usage_source": "cpa_host",
 			"usage_completeness": usageState, "end_reason": reason,
 			"first_output_wait_ms": firstWait, "total_ms": time.Since(started).Milliseconds(),
@@ -146,6 +154,7 @@ func (e *Engine) executeStream(ctx context.Context, t target, req pluginapi.Host
 
 	// Do not detach this synchronous startup into a timeout goroutine: until
 	// CPA returns an ID there is no public way to cancel its upstream HTTP.
+	resp.sentAt = e.now()
 	opened, err := e.host.ModelExecuteStream(req)
 	resp.StatusCode, resp.Headers = opened.StatusCode, opened.Headers
 	streamID = opened.StreamID
@@ -174,7 +183,7 @@ func (e *Engine) executeStream(ctx context.Context, t target, req pluginapi.Host
 	}
 	first := make(chan time.Time, 1)
 	end := &streamEnd{done: make(chan struct{})}
-	finish := func(why string, failure error) (pluginapi.HostModelExecutionResponse, error) {
+	finish := func(why string, failure error) (sentResponse, error) {
 		end.claim(why, failure)
 		return resp, failure
 	}

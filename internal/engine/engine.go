@@ -8,12 +8,14 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,19 +25,29 @@ import (
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/ignite"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/models"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/notify"
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/providers"
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/redact"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/release"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/store"
 )
 
+// startupDelay gives CPA time to load credentials and executors. Tests that
+// run the loop shorten it.
+var startupDelay = 20 * time.Second
+
+// restartDelay is the wait before supervise runs the loop again, and
+// lockRetryPeriod the wait between tries of the instance lock. Tests
+// shorten them.
+var (
+	restartDelay    = 30 * time.Second
+	lockRetryPeriod = 10 * time.Second
+)
+
 const (
-	// startupDelay gives CPA time to load credentials and executors.
-	startupDelay       = 20 * time.Second
 	enabledCheckPeriod = 30 * time.Second
-	lockRetryPeriod    = 10 * time.Second
 	pruneInterval      = 6 * time.Hour
 	maxEvents          = 200
 	maxSleep           = time.Hour
-	restartDelay       = 30 * time.Second
 	// The latest release is read again after releaseCheckPeriod, and after
 	// releaseRetryPeriod when a read fails.
 	releaseCheckPeriod = 6 * time.Hour
@@ -82,13 +94,22 @@ type Engine struct {
 	running            bool
 	lockErr            string
 	creds              map[string]*Cred
-	groups             map[string]*GroupView
-	targets            []TargetView
-	events             []Event
-	lastPoll           time.Time
-	nextPoll           time.Time
-	pollErrs           map[string]string
-	modelsErr          string
+	// credsListed is true once CPA's credential list has been read
+	// (loadCreds): creds then holds every account monitored.
+	credsListed bool
+	groups      map[string]*GroupView
+	targets     []TargetView
+	events      []Event
+	lastPoll    time.Time
+	nextPoll    time.Time
+	pollErrs    map[string]string
+	modelsErr   string
+	// hidden lists when each quota group of hidden_groups, by
+	// config.GroupID, was hidden and shown again, oldest first; hiddenRead
+	// is the last reading of each quota group key the alerts processed.
+	// See noteHiddenLocked and hiddenStretch.
+	hidden     map[string][]hiddenSpan
+	hiddenRead map[string]time.Time
 	// notifyErr is the reason the webhook settings were not applied.
 	notifyErr string
 	lang      string // notification language, a copy of state.Language
@@ -120,7 +141,11 @@ type Engine struct {
 	egress          *egress.Egress
 	lister          *models.Lister
 	alerts          *notify.Alerts
-	passiveAt       map[string]time.Time
+	// storesErr is the error of the last run that could not open the
+	// stores (openStores), "" after one that could; run records an event
+	// only for a new one.
+	storesErr string
+	passiveAt map[string]time.Time
 	// fableSeen marks credentials whose passive Fable window was logged.
 	fableSeen map[string]bool
 	activeAt  map[string]time.Time
@@ -193,6 +218,7 @@ func (e *Engine) Configure(cfg config.Config, parseErr error) uint64 {
 		e.mu.Unlock()
 		return 0
 	}
+	e.noteHiddenLocked(e.cfg.HiddenGroups, cfg.HiddenGroups, e.cfgRevision == 0)
 	e.cfgRevision++
 	revision := e.cfgRevision
 	e.cfg = cfg
@@ -200,6 +226,73 @@ func (e *Engine) Configure(cfg config.Config, parseErr error) uint64 {
 	e.mu.Unlock()
 	e.wake()
 	return revision
+}
+
+// hiddenSpan is when a quota group was hidden, zero when it was hidden in
+// the first config of the process, and when it was shown again, zero while
+// it is hidden.
+type hiddenSpan struct {
+	from, to time.Time
+}
+
+// hiddenKeep is how long a span shown again is kept: longer than a cycle
+// of the longest window that has reset reminders.
+const hiddenKeep = 8 * 24 * time.Hour
+
+// noteHiddenLocked records when the groups of hidden_groups were hidden
+// and shown again, so that the reminders due in between are not sent
+// (notify.Group.HiddenSince). The times are taken when the config is
+// received, not when a round applies it: passive readings in between use
+// the new config already. The groups of the first config are hidden since
+// a time unknown.
+func (e *Engine) noteHiddenLocked(was, now []string, first bool) {
+	if e.hidden == nil {
+		e.hidden = map[string][]hiddenSpan{}
+	}
+	at := e.now()
+	for _, id := range now {
+		if slices.Contains(was, id) {
+			continue
+		}
+		spans := slices.DeleteFunc(e.hidden[id], func(s hiddenSpan) bool { return !s.to.IsZero() && at.Sub(s.to) > hiddenKeep })
+		span := hiddenSpan{from: at}
+		if first {
+			span.from = time.Time{}
+		}
+		e.hidden[id] = append(spans, span)
+	}
+	for _, id := range was {
+		if spans := e.hidden[id]; !slices.Contains(now, id) && len(spans) > 0 {
+			spans[len(spans)-1].to = at
+		}
+	}
+}
+
+// hiddenStretch returns, for a reading at now of the quota group key, the
+// quota group sourceLabel of provider, when it was first hidden since the
+// last reading of key the alerts processed, and when it was last shown
+// again, zero while it is hidden; ok reports whether it was hidden in that
+// time. Shown again in between, it counts as hidden all along: the
+// reminders due then are not sent either. The reading is noted as the
+// last one.
+func (e *Engine) hiddenStretch(provider, sourceLabel, key string, now time.Time) (since, shown time.Time, ok bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	read, seen := e.hiddenRead[key]
+	for _, span := range e.hidden[config.GroupID(provider, sourceLabel)] {
+		if seen && !span.to.IsZero() && !span.to.After(read) {
+			continue
+		}
+		if !ok {
+			since, ok = span.from, true
+		}
+		shown = span.to
+	}
+	if e.hiddenRead == nil {
+		e.hiddenRead = map[string]time.Time{}
+	}
+	e.hiddenRead[key] = now
+	return since, shown, ok
 }
 
 // MCPConfigured 确认该配置已完成监听器配置，包括停用和绑定失败。
@@ -338,7 +431,7 @@ func (e *Engine) logf(level, format string, args ...any) {
 		return
 	}
 	defer func() { _ = recover() }()
-	e.host.Log(level, fmt.Sprintf(format, args...), nil)
+	e.host.Log(level, redact.Text(fmt.Sprintf(format, args...)), nil)
 }
 
 func (e *Engine) resolveDataDir(cfg config.Config) string {
@@ -376,20 +469,50 @@ func (e *Engine) checkEnabled() bool {
 	return enabled
 }
 
-func (e *Engine) openStores(cfg config.Config) error {
+// loadStateFile reads state.json (store.StateFile Load). Tests replace it.
+var loadStateFile = (*store.StateFile).Load
+
+// makeDataDir creates the data directory and has the page read the history
+// there, also while the engine waits for the instance lock.
+func (e *Engine) makeDataDir(cfg config.Config) (string, error) {
 	dir := e.resolveDataDir(cfg)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("创建数据目录 %s 失败: %w", dir, err)
+		return "", fmt.Errorf("创建数据目录 %s 失败: %w", dir, err)
 	}
-	e.stateFile = &store.StateFile{Path: filepath.Join(dir, "state.json")}
-	state, _, err := e.stateFile.Load()
-	if err != nil {
-		e.logf("warn", "%v", err)
-	}
-	e.state = state
-	e.history = &store.History{Dir: filepath.Join(dir, "history")}
 	e.mu.Lock()
 	e.dataDir = dir
+	e.mu.Unlock()
+	return dir, nil
+}
+
+// openStores reads state.json and the recent events, and opens the
+// history. The caller holds the instance lock: a state.json read before it
+// could be older than the one another instance saves last. A state.json
+// that exists but cannot be read (store.ErrStateUnreadable, or any other
+// error of the store) is an error: the run ends before it saves an empty state over the file, and
+// supervise runs it again after restartDelay. One that cannot be parsed
+// (store.ErrStateCorrupt), which the store has renamed aside, starts an
+// empty state, with an error in the log and an error event that the page
+// shows.
+func (e *Engine) openStores(cfg config.Config) error {
+	dir, err := e.makeDataDir(cfg)
+	if err != nil {
+		return err
+	}
+	stateFile := &store.StateFile{Path: filepath.Join(dir, "state.json")}
+	state, _, err := loadStateFile(stateFile)
+	corrupt := err != nil && errors.Is(err, store.ErrStateCorrupt) && state != nil
+	if err != nil && !corrupt || state == nil {
+		if err == nil {
+			err = store.ErrStateUnreadable
+		}
+		return fmt.Errorf("读取 state.json 失败，稍后重试：%w", err)
+	}
+	e.stateFile = stateFile
+	e.state = state
+	e.closeFailedSlots(cfg)
+	e.history = &store.History{Dir: filepath.Join(dir, "history")}
+	e.mu.Lock()
 	e.lang = notify.NormalizeLang(state.Language)
 	e.credProblems = map[string]string{}
 	for authIndex, st := range state.Credentials {
@@ -408,7 +531,24 @@ func (e *Engine) openStores(cfg config.Config) error {
 		e.alerts.Lang = e.language()
 	}
 	e.loadRecentEvents()
+	if corrupt {
+		// After the recent events, which would hold this event twice.
+		e.addEvent("error", "error", "", fmt.Sprintf("state.json 无法解析，已用空状态重建：%v", err))
+		e.dirty = true
+	}
 	return nil
+}
+
+// closeFailedSlots closes to each target the slot a retry recorded in a
+// state.json written before closed_slot_epoch gave up
+// (ignite.Schedule.CloseFailedSlot).
+func (e *Engine) closeFailedSlots(cfg config.Config) {
+	schedule, now := e.schedule(cfg), e.now()
+	for _, ts := range e.state.Scheduler {
+		if ts != nil && schedule.CloseFailedSlot(ts, now) {
+			e.dirty = true
+		}
+	}
 }
 
 func (e *Engine) acquireLock(dir string) bool {
@@ -438,14 +578,22 @@ func (e *Engine) acquireLock(dir string) bool {
 }
 
 func (e *Engine) saveState() {
+	if err := e.saveStateErr(); err != nil {
+		e.logf("warn", "保存状态失败：%v", err)
+	}
+}
+
+// saveStateErr saves state.json when it has changed, and returns the
+// error of saving it.
+func (e *Engine) saveStateErr() error {
 	if !e.dirty || e.stateFile == nil {
-		return
+		return nil
 	}
 	if err := e.stateFile.Save(e.state); err != nil {
-		e.logf("warn", "保存状态失败：%v", err)
-		return
+		return err
 	}
 	e.dirty = false
+	return nil
 }
 
 func (e *Engine) applyRuntimeConfig(cfg config.Config) {
@@ -490,13 +638,25 @@ func (e *Engine) applyRuntimeConfig(cfg config.Config) {
 }
 
 // applyPendingConfig 在每轮开始确认接收版本，非运行时字段的变化也需要确认。
+// 第二个返回值表示要立即开始一轮查询：查询间隔变化，或某个服务的监控开关变化，
+// 这时 loadCreds 立即按新配置载入或移除这个服务的账号。
 func (e *Engine) applyPendingConfig(applied config.Config) (config.Config, bool) {
 	cfg, revision := e.configSnapshot()
 	if !sameRuntimeConfig(cfg, applied) {
 		e.applyRuntimeConfig(cfg)
 	}
 	e.confirmRuntimeConfig(revision, cfg.ConfigToken)
-	return cfg, cfg.PollIntervalSeconds != applied.PollIntervalSeconds
+	return cfg, cfg.PollIntervalSeconds != applied.PollIntervalSeconds || monitorChanged(cfg, applied)
+}
+
+// monitorChanged reports whether a and b monitor different providers.
+func monitorChanged(a, b config.Config) bool {
+	for _, id := range providers.IDs() {
+		if a.Provider(id).Monitor != b.Provider(id).Monitor {
+			return true
+		}
+	}
+	return false
 }
 
 func alignedAfter(t time.Time, interval time.Duration) time.Time {
@@ -511,14 +671,38 @@ func (e *Engine) run() {
 		return
 	}
 	cfg, revision := e.configSnapshot()
-	if err := e.openStores(cfg); err != nil {
-		e.logf("error", "%v", err)
-		e.addEvent("error", "error", "", err.Error())
+	dir, err := e.makeDataDir(cfg)
+	if err == nil {
+		if !e.acquireLock(dir) {
+			return
+		}
+		// Also after a panic: the next run (supervise) takes the lock again
+		// and would wait for this one forever.
+		defer e.releaseLock()
+		err = e.openStores(cfg)
+	}
+	if err != nil {
+		// supervise runs the loop again after restartDelay: one event for
+		// each error in a row, as the log has a line for each try.
+		if msg := err.Error(); msg != e.storesErr {
+			e.storesErr = msg
+			e.addEvent("error", "error", "", msg)
+		} else {
+			e.logf("error", "%v", err)
+		}
 		return
 	}
-	if !e.acquireLock(e.dataDir) {
-		return
-	}
+	e.storesErr = ""
+	// A panic leaves the round before it saved: save what it recorded,
+	// such as the notifications it sent, still under the lock, or the next
+	// run would send them again.
+	finished := false
+	defer func() {
+		if !finished {
+			e.dirty = true
+			e.saveState()
+		}
+	}()
 	e.mu.Lock()
 	e.running = true
 	e.mu.Unlock()
@@ -528,14 +712,19 @@ func (e *Engine) run() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Ends with this run too, as supervise runs the loop again after a
+	// panic.
 	go func() {
-		<-e.stopCh
-		cancel()
+		select {
+		case <-e.stopCh:
+			cancel()
+		case <-ctx.Done():
+		}
 	}()
 
 	now := e.now()
 	nextPoll := now
-	nextFeed := now
+	feeds := resetFeeds(now)
 	nextRelease := now
 	nextEnabledCheck := now
 	nextPrune := now
@@ -558,10 +747,7 @@ func (e *Engine) run() {
 
 		if enabled {
 			e.drainUsage(ctx)
-			if cfg.CodexResetUpdates.Enabled && !now.Before(nextFeed) {
-				e.pollResetFeed(ctx, cfg)
-				nextFeed = alignedAfter(e.now(), time.Duration(cfg.CodexResetUpdates.PollSeconds)*time.Second)
-			}
+			e.pollResetFeeds(ctx, cfg, feeds, now)
 			e.maybeReadModels(ctx, cfg, !now.Before(nextPoll))
 			if !now.Before(nextPoll) {
 				e.poll(ctx, cfg, nextPoll, "", false)
@@ -577,7 +763,7 @@ func (e *Engine) run() {
 			}
 			// Last in the round: queries and ignitions that are due run first.
 			// The request still holds the loop for up to the request timeout
-			// when GitHub does not answer, like Did Codex Reset.
+			// when GitHub does not answer, like the reset signals (feeds).
 			if release.Comparable(e.version) && !now.Before(nextRelease) {
 				nextRelease = e.checkRelease(ctx, cfg)
 			}
@@ -590,28 +776,15 @@ func (e *Engine) run() {
 		e.mu.Unlock()
 
 		wakeAt := now.Add(maxSleep)
-		for _, candidate := range []time.Time{nextPoll, nextEnabledCheck, nextPrune} {
-			if candidate.Before(wakeAt) {
-				wakeAt = candidate
-			}
-		}
-		if enabled && cfg.CodexResetUpdates.Enabled && nextFeed.Before(wakeAt) {
-			wakeAt = nextFeed
-		}
-		if enabled && release.Comparable(e.version) && nextRelease.Before(wakeAt) {
-			wakeAt = nextRelease
-		}
-		if enabled && cfg.Ignition.Enabled {
-			if due := e.nextDue(cfg); !due.IsZero() && due.Before(wakeAt) {
-				wakeAt = due
-			}
+		if nextEnabledCheck.Before(wakeAt) {
+			wakeAt = nextEnabledCheck
 		}
 		if enabled {
-			// A query that came due while this round ran is run right away.
-			if due, probe := e.probes(e.now()); len(due) > 0 {
-				wakeAt = e.now()
-			} else if !probe.IsZero() && probe.Before(wakeAt) {
-				wakeAt = probe
+			// While the plugin is disabled these times stay in the past.
+			for _, candidate := range []time.Time{e.nextTimedWork(cfg, nextPoll, nextFeed(cfg, feeds), nextRelease), nextPrune} {
+				if candidate.Before(wakeAt) {
+					wakeAt = candidate
+				}
 			}
 		}
 		if len(e.pendingSamp) > 0 {
@@ -642,6 +815,36 @@ func (e *Engine) run() {
 	}
 	e.flushSamples(e.now(), true)
 	e.saveState()
+	finished = true
+}
+
+// nextTimedWork is when the loop next has a scheduled round (nextPoll), a
+// reading of the reset signals (nextFeed, zero for none), a release check
+// (nextRelease), an ignition or a query around a reset (probes) due, as far
+// as each is on;
+// now when a query around a reset is due already, as one that came due
+// while the pass ran. The pruning of the history is left out: it can wait.
+func (e *Engine) nextTimedWork(cfg config.Config, nextPoll, nextFeed, nextRelease time.Time) time.Time {
+	next := nextPoll
+	earlier := func(t time.Time) {
+		if !t.IsZero() && (next.IsZero() || t.Before(next)) {
+			next = t
+		}
+	}
+	earlier(nextFeed)
+	if release.Comparable(e.version) {
+		earlier(nextRelease)
+	}
+	if cfg.Ignition.Enabled {
+		earlier(e.nextDue(cfg))
+	}
+	now := e.now()
+	due, probe := e.probes(now)
+	if len(due) > 0 {
+		earlier(now)
+	}
+	earlier(probe)
+	return next
 }
 
 // checkRelease reads the latest release and returns when to read it again.
@@ -721,6 +924,7 @@ func sameRuntimeConfig(a, b config.Config) bool {
 		a.RequestTimeoutSeconds == b.RequestTimeoutSeconds && a.NoticeThreshold == b.NoticeThreshold &&
 		a.LowThreshold == b.LowThreshold && a.CriticalThreshold == b.CriticalThreshold &&
 		a.RecoveryNotify == b.RecoveryNotify && a.ResetReminder == b.ResetReminder &&
+		reflect.DeepEqual(a.ResetReminderHours, b.ResetReminderHours) &&
 		a.Location().String() == b.Location().String() && a.PollIntervalSeconds == b.PollIntervalSeconds
 }
 
