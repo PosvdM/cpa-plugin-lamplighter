@@ -124,6 +124,8 @@ func (s *Server) startLocked() {
 		s.retries.Add(1)
 		s.retry = time.AfterFunc(2*time.Second, func() {
 			defer s.retries.Done()
+			// A panic outside a request would end the whole CPA process.
+			defer func() { _ = recover() }()
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if generation != s.generation {

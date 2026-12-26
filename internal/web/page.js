@@ -2140,12 +2140,10 @@
     return true;
   }
 
-  // Status refreshes that failed in a row. A plugin that restarted has a
-  // new page token, which the page reads only as it loads, so its requests
-  // fail until it loads again. From STATUS_FAILURES_STALE on, a notice at
-  // the top says since when the data stands, with a button to load the
-  // page again; the page does not reload on its own, which could repeat
-  // without end.
+  // Status refreshes that failed in a row, as while CPA restarts. From
+  // STATUS_FAILURES_STALE on, a notice at the top says since when the data
+  // stands, with a button to load the page again; the page does not reload
+  // on its own, which could repeat without end.
   var statusFailures = 0;
   var STATUS_FAILURES_STALE = 2;
 
@@ -3768,7 +3766,7 @@
     var low = status.config ? Number(status.config.low_threshold) : 0;
     if (low > 0 && low < 100) {
       root.appendChild(svg("line", { x1: g.labelW, x2: g.labelW + g.plotW, y1: y(low), y2: y(low), stroke: cssVar("--viz-failure"), "stroke-opacity": 0.5, "stroke-dasharray": "4 4" }));
-      root.appendChild(svgText({ x: g.labelW - 8, y: y(low) + 4, "text-anchor": "end", "font-size": 11, fill: cssVar("--failure-text") }, axisPercent(low)));
+      root.appendChild(svgText({ x: g.labelW - 8, y: y(low) + 4, "text-anchor": "end", "font-size": 11, fill: cssVar("--viz-failure") }, axisPercent(low)));
     }
     // The time the projection runs out goes on the time axis, in place of the
     // tick labels it would cover.
@@ -3927,7 +3925,7 @@
         root.appendChild(svgText({ x: rightX, y: (upper ? yA : yB) + shift + 4, "font-size": 13, "font-weight": 650, fill: cssVar("--text-primary") }, pct(endValue)));
         root.appendChild(svgText({ x: rightX, y: (upper ? yB : yA) + shift + 4, "font-size": 12, fill: cssVar("--text-tertiary") }, pct(pace)));
         root.appendChild(svgText({ x: rightX, y: mid + shift + 4, "font-size": 12, "font-weight": 650,
-          fill: cssVar(endDiff > 0 ? "--success-text" : endDiff < 0 ? "--failure-text" : "--text-secondary") }, fmtDiff(endDiff)));
+          fill: cssVar(endDiff > 0 ? "--viz-success" : endDiff < 0 ? "--viz-failure" : "--text-secondary") }, fmtDiff(endDiff)));
       }
     }
 

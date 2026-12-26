@@ -23,7 +23,7 @@
 | `reset_reminder` | 5 小时 `off`，7 天 `has_remaining` | 重置前提醒，见[恢复通知和重置前提醒](#恢复通知和重置前提醒) |
 | `reset_reminder_hours` | 5 小时 `[1]`，7 天 `[24]` | 重置前提醒提前多少小时，见[恢复通知和重置前提醒](#恢复通知和重置前提醒) |
 | `timezone` | 空 | 显示时间和点火时刻使用的时区，如 `Asia/Shanghai`；为空时跟随 CPA 服务器的时区（官方 Docker 镜像由 `TZ` 设置） |
-| `timezone_offset_hours` | 空 | 固定的 UTC 偏移，例如 `8`；只在 `timezone` 为空时使用 |
+| `timezone_offset_hours` | 空 | 固定的 UTC 偏移，例如 `8`；只在 `timezone` 为空时使用。这是旧版本的写法，在管理页面保存任何设置时会被删除；需要固定时区时用 `timezone` |
 | `poll_interval_seconds` | `300` | 主动查询间隔，最小 60 |
 | `request_timeout_seconds` | `20` | 额度查询、通知等 HTTP 请求的超时；不限制点火模型的启动或首输出等待 |
 | `passive_skip_seconds` | `60` | 每轮计划查询前多少秒内有被动数据时，跳过这一轮对该账号的主动查询；`0` 表示不跳过 |

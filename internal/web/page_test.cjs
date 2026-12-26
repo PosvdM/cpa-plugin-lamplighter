@@ -1992,7 +1992,16 @@ test("the threshold label of the detail chart keeps at most one decimal", () => 
   assert.equal(ctx.axisPercent(12.5), "12.5%");
   assert.equal(ctx.axisPercent(12.345), "12.3%");
   assert.equal(ctx.axisPercent(33.333333), "33.3%");
-  assert.match(source, /fill: cssVar\("--failure-text"\) \}, axisPercent\(low\)\)/);
+  assert.match(source, /fill: cssVar\("--viz-failure"\) \}, axisPercent\(low\)\)/);
+});
+
+test("every CSS variable the page reads is defined in page.css or set by page.js", () => {
+  const css = fs.readFileSync(path.join(__dirname, "page.css"), "utf8");
+  const names = (text, pattern) => [...text.matchAll(pattern)].map((m) => m[1]);
+  const defined = new Set([...names(css, /(--[\w-]+)\s*:/g), ...names(source, /(--[\w-]+):/g), ...names(source, /setProperty\("(--[\w-]+)"/g)]);
+  const used = [...names(css + pageHtml(), /var\((--[\w-]+)/g), ...names(source, /["'](--[\w-]+)["']/g)];
+  assert.ok(used.length > 50);
+  assert.deepEqual([...new Set(used)].filter((name) => !defined.has(name)), []);
 });
 
 test("a change of the displayed time zone redraws the chart from the loaded history", () => {
