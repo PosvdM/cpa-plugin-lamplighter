@@ -234,7 +234,7 @@ CPA 的 `sdk/cliproxy/auth` 在请求执行中应用模型别名、会话亲和�
 
 新版本检查读取 GitHub API 的 `releases/latest`（不含草稿和预发布版本），后台循环开始工作后读一次，之后每 6 小时读一次，失败后 30 分钟重试。页面打开时调用 `check-update` 再读一次，距上次尝试读取（无论成败）不到 1 分钟（`releaseRecheckPeriod`）时不读：未登录的 GitHub API 每个地址每小时只能请求 60 次，GitHub 不响应时也不会让每次打开页面都等到超时。这次读取在处理请求的 goroutine 中进行，不经过后台循环，以免排在查询和点火之后；插件停止时请求随之取消。同一时间只有一个读取（`releaseMu`）：已有读取在进行时，页面的请求直接返回，后台循环不等待并在 30 分钟后重试；距上次成功读取不到 1 分钟时，后台循环也不读。插件停用期间不检查，状态接口保留上一次的结果。请求使用与重置信号相同的出口（环境变量中的代理或直连）。版本号按数字逐段比较；最新版本比当前版本新时，状态接口返回 `latest_version` 和 `release_url`，页面在版本号右边显示更新图标。失败只记 debug 日志，保留上一次的结果。当前版本不是纯数字版本时（开发版本 `dev`、`0.0.0-dev.<commit>` 和预发布版本）不检查；最新 Release 的标签不是纯数字版本时视为没有新版本。
 
-后台循环崩溃时，`run` 释放实例锁，`supervise` 记录日志并在 30 秒后重启，重启的循环重新取得锁。`state.json` 存在但读不出（`store.ErrStateUnreadable`）时，`openStores` 返回错误，这一次运行在保存任何内容之前结束，同样 30 秒后重试，不用空状态覆盖原文件；连续相同的错误只记一个 `error` 事件，每次重试都记日志。`state.json` 无法解析（`store.ErrStateCorrupt`）时，原文件已改名为 `state.json.corrupt-<时间>`，引擎用空状态继续运行，并记录 `error` 事件。重启后从历史中读回的最近 7 天事件替换内存中的事件（`loadRecentEvents`），只有历史中没有的一并保留，按时间排序后取最新的 200 条。插件中任何未恢复的 panic 都会结束整个 CPA 进程，所以每个 goroutine 和每个 RPC 方法都有 `recover`。
+后台循环崩溃时，`run` 先保存 `state.json`（已发送的通知和点火结果记在其中，重启后不重复发送），再释放实例锁，`supervise` 记录日志并在 30 秒后重启，重启的循环重新取得锁。`state.json` 存在但读不出（`store.ErrStateUnreadable`）时，`openStores` 返回错误，这一次运行在保存任何内容之前结束，同样 30 秒后重试，不用空状态覆盖原文件；连续相同的错误只记一个 `error` 事件，每次重试都记日志。`state.json` 无法解析（`store.ErrStateCorrupt`）时，原文件已改名为 `state.json.corrupt-<时间>`，引擎用空状态继续运行，并记录 `error` 事件。重启后从历史中读回的最近 7 天事件替换内存中的事件（`loadRecentEvents`），只有历史中没有的一并保留，按时间排序后取最新的 200 条。插件中任何未恢复的 panic 都会结束整个 CPA 进程，所以每个 goroutine 和每个 RPC 方法都有 `recover`。
 
 ### 生命周期
 

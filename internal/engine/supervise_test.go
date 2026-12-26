@@ -63,6 +63,47 @@ func TestSuperviseRunsAgainAfterPanic(t *testing.T) {
 	}
 }
 
+// changePanicHost changes the state and then panics, as a round does that
+// panics after it sent a notification.
+type changePanicHost struct {
+	*fakeHost
+	change func()
+}
+
+func (p *changePanicHost) AuthList() ([]pluginapi.HostAuthFileEntry, error) {
+	p.change()
+	panic("boom")
+}
+
+// A run that panics saves what it has recorded, so the next one does not
+// send the same notifications again.
+func TestRunPanicSavesTheState(t *testing.T) {
+	shortDelays(t)
+	c := &clock{t: slotDay(12, 30, 0, 0)}
+	h := standardHost(c)
+	e, _ := newTestEngine(t, h, c)
+	cfg := e.config()
+	cfg.ModelsAPIKey = ""
+	cfg.Ignition.Enabled = false
+	e.Configure(cfg, nil)
+	e.host = &changePanicHost{fakeHost: h, change: func() { e.state.Target("claude:x:y").LastSuccessEpoch = 200 }}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("no panic")
+			}
+		}()
+		e.run()
+	}()
+	state, _, err := (&store.StateFile{Path: filepath.Join(e.resolveDataDir(cfg), "state.json")}).Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := state.Target("claude:x:y").LastSuccessEpoch; got != 200 {
+		t.Fatalf("last success %v, want the 200 recorded before the panic", got)
+	}
+}
+
 // An engine that waits for the instance lock reads state.json only once it
 // has it, so it does not save an older state over what the holder saved
 // meanwhile.

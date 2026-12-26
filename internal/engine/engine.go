@@ -693,6 +693,16 @@ func (e *Engine) run() {
 		return
 	}
 	e.storesErr = ""
+	// A panic leaves the round before it saved: save what it recorded,
+	// such as the notifications it sent, still under the lock, or the next
+	// run would send them again.
+	finished := false
+	defer func() {
+		if !finished {
+			e.dirty = true
+			e.saveState()
+		}
+	}()
 	e.mu.Lock()
 	e.running = true
 	e.mu.Unlock()
@@ -805,6 +815,7 @@ func (e *Engine) run() {
 	}
 	e.flushSamples(e.now(), true)
 	e.saveState()
+	finished = true
 }
 
 // nextTimedWork is when the loop next has a scheduled round (nextPoll), a
