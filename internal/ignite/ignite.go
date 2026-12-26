@@ -172,15 +172,16 @@ func (s Schedule) Due(ts *store.TargetState, reset, now time.Time) time.Time {
 //
 // usedUp is the reset of a used-up 5-hour window, zero while quota is left:
 // it holds the target until UsedUntil as a retry does (HeldUntil), so a
-// slot whose sendBy it passes is skipped. The slot it ends in is closed
-// only once that end is within SlotTolerance: a quota that comes back
-// earlier leaves the slot open.
+// slot whose sendBy it passes is skipped. A slot skipped so whose tolerance
+// the reset falls in is closed from SlotTolerance before the reset: the
+// reading after the reset shows the quota back before grace_seconds are
+// over. A quota that comes back earlier leaves the slot open.
 func (s Schedule) Plan(ts *store.TargetState, reset, usedUp, now time.Time) (time.Time, bool) {
 	hold := s.HeldUntil(ts, now)
-	closed := s.closeHeldSlot(ts, hold, now)
+	closed := s.closeHeldSlot(ts, hold, hold, now)
 	if used := s.UsedUntil(usedUp, now); used.After(hold) {
 		hold = used
-		if used.Sub(now) <= SlotTolerance && s.closeHeldSlot(ts, used, now) {
+		if usedUp.Sub(now) <= SlotTolerance && s.closeHeldSlot(ts, used, usedUp, now) {
 			closed = true
 		}
 	}
@@ -207,19 +208,26 @@ func ClearPlan(ts *store.TargetState) bool {
 	return true
 }
 
+// closeRetrySlot is closeHeldSlot for HeldUntil.
+func (s Schedule) closeRetrySlot(ts *store.TargetState, now time.Time) bool {
+	hold := s.HeldUntil(ts, now)
+	return s.closeHeldSlot(ts, hold, hold, now)
+}
+
 // closeHeldSlot records in ClosedSlotEpoch the slot a hold (HeldUntil or
-// UsedUntil, zero for none) skips although it ends within the slot's
-// tolerance, after sendBy: once the hold is over, nothing else would tell
-// that the slot was given up, and a wake at, say, 12:09:31 after a retry
-// planned for 12:09:30 would send within the 12:00 slot after all. It
-// reports whether ts changed.
-func (s Schedule) closeHeldSlot(ts *store.TargetState, hold, now time.Time) bool {
+// UsedUntil, zero for none) skips, as it ends after sendBy, although it can
+// be gone within the slot's tolerance, from gone on: the end of a retry, or
+// the reset of a used-up window, whose next reading shows quota again.
+// Once the hold is gone, nothing else would tell that the slot was given
+// up, and a wake at, say, 12:09:31 after a retry planned for 12:09:30 would
+// send within the 12:00 slot after all. It reports whether ts changed.
+func (s Schedule) closeHeldSlot(ts *store.TargetState, hold, gone, now time.Time) bool {
 	if hold.IsZero() {
 		return false
 	}
 	last := epochTime(ts.LastSuccessEpoch)
 	for _, sl := range s.slotsAround(now, hold) {
-		if sl.close.Before(now) || !last.Before(sl.at) || !hold.After(sl.sendBy) || hold.After(sl.close) {
+		if sl.close.Before(now) || !last.Before(sl.at) || !hold.After(sl.sendBy) || gone.After(sl.close) {
 			continue
 		}
 		if value := float64(sl.at.Unix()); ts.ClosedSlotEpoch != value {
@@ -579,7 +587,7 @@ func (s Schedule) RecordFailure(ts *store.TargetState, now time.Time, err error)
 		ts.LastError = truncate(errorText(err), 500)
 		ts.LastFailureEpoch = epoch(now)
 		delay, ts.RetryAtEpoch = retryAt(delay)
-		s.closeHeldSlot(ts, s.HeldUntil(ts, now), now)
+		s.closeRetrySlot(ts, now)
 		return FailureOutcome{RetryIn: delay, Cooldown: true, NextSlot: capped}
 	}
 	ts.ConsecutiveFailures++
@@ -601,7 +609,7 @@ func (s Schedule) RecordFailure(ts *store.TargetState, now time.Time, err error)
 		delay *= time.Duration(s.Cfg.FailureBackoffMultiplier)
 	}
 	delay, ts.RetryAtEpoch = retryAt(delay)
-	s.closeHeldSlot(ts, s.HeldUntil(ts, now), now)
+	s.closeRetrySlot(ts, now)
 	return FailureOutcome{RetryIn: delay, NextSlot: capped}
 }
 

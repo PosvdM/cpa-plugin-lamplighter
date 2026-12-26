@@ -638,3 +638,29 @@ func TestUsedUpWindowClosesTheSlotItEndsIn(t *testing.T) {
 		t.Fatalf("due %v after the reset", due.In(shanghai))
 	}
 }
+
+// The reading after the reset shows quota again before grace_seconds are
+// over: a slot skipped for them stays closed also when they end after its
+// tolerance, and the request does not go out right after the reset.
+func TestSkippedSlotStaysClosedAfterTheReset(t *testing.T) {
+	for _, c := range []struct {
+		grace      int
+		reset, now time.Time
+	}{
+		{3, at(12, 9, 58), at(12, 9, 59)},
+		{3, at(12, 10, 0), at(12, 10, 0)},
+		{120, at(12, 8, 30), at(12, 8, 35)},
+		{300, at(12, 5, 1), at(12, 5, 2)},
+	} {
+		s := schedule()
+		s.Cfg.GraceSeconds = c.grace
+		want := at(17, 0, 0).Add(time.Duration(c.grace) * time.Second)
+		ts := &store.TargetState{}
+		if due, _ := s.Plan(ts, c.reset, c.reset, at(12, 1, 0)); !due.Equal(want) {
+			t.Errorf("grace %d, reset %v: due %v", c.grace, c.reset, due.In(shanghai))
+		}
+		if due, _ := s.Plan(ts, time.Time{}, time.Time{}, c.now); !due.Equal(want) {
+			t.Errorf("grace %d, reset %v: due %v after the reset", c.grace, c.reset, due.In(shanghai))
+		}
+	}
+}

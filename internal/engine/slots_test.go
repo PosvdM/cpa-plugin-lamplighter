@@ -579,3 +579,25 @@ func TestUsedUpWindowStopsARequestNotSentYet(t *testing.T) {
 		t.Fatalf("a request not sent is no failure: %+v", ts)
 	}
 }
+
+// The target names the used-up window for as long as it skips the slot,
+// also once the slot is closed, minutes before a reset at its end.
+func TestSkippedSlotNamesTheWindowUntilTheReset(t *testing.T) {
+	at := func(hour, minute, second int) time.Time {
+		return time.Date(2026, 12, 1, hour, minute, second, 0, shanghai)
+	}
+	c := &clock{t: at(11, 55, 0)}
+	e, _ := newClaudeEngine(t, c, at(12, 9, 30), 0)
+	e.poll(context.Background(), e.config(), c.t, "", false)
+	for _, now := range []time.Time{at(11, 55, 0), at(12, 1, 0), at(12, 9, 20)} {
+		c.t = now
+		e.refreshTargets(e.config())
+		view, _ := statusTarget(e, "claude:3:claude:main")
+		if view.BlockedWindow != "5h" || !view.BlockedUntil.Equal(at(12, 9, 30)) || !view.NextDue.Equal(at(17, 0, 0)) {
+			t.Errorf("%v: target %+v", now, view)
+		}
+	}
+	if e.state.Target("claude:3:claude:main").ClosedSlotEpoch != float64(at(12, 0, 0).Unix()) {
+		t.Fatal("the slot is not closed")
+	}
+}

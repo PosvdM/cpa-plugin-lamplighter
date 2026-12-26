@@ -244,7 +244,11 @@ func (e *Engine) refreshTargets(cfg config.Config) {
 			view.BlockedUntil = w.Reset
 		} else if cfg.Ignition.Enabled && !e.credentialBlocked(t.cred.AuthIndex) {
 			view.NextDue = e.dueAt(schedule, t, ts, now)
-			if !schedule.UsedUntil(t.usedUp, now).IsZero() && view.NextDue.After(schedule.Due(ts, t.reset, now)) {
+			// The slot skipped may be closed already (ClosedSlotEpoch),
+			// which must not hide why.
+			open := *ts
+			open.ClosedSlotEpoch = 0
+			if !schedule.UsedUntil(t.usedUp, now).IsZero() && view.NextDue.After(schedule.Due(&open, t.reset, now)) {
 				view.BlockedWindow = "5h"
 				view.BlockedUntil = t.usedUp
 			}
