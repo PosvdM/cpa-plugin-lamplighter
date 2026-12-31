@@ -359,7 +359,11 @@ type AccountStatus struct {
 	CredentialProblem string `json:"credential_problem,omitempty"`
 	// CredentialBlocked is true only while the problem holds automatic
 	// ignition. A changed credential may be tried before the problem clears.
-	CredentialBlocked bool          `json:"credential_blocked,omitempty"`
+	CredentialBlocked bool `json:"credential_blocked,omitempty"`
+	// CredentialIgnited is true when an ignition found or confirmed the
+	// problem, so that only a successful ignition ends it. A successful
+	// quota query ends any other problem.
+	CredentialIgnited bool          `json:"credential_ignited,omitempty"`
 	Groups            []GroupStatus `json:"groups"`
 	// Plan is the name of the account's plan, empty while it is not known,
 	// and DefaultWeight the weight of the account in the total of several
@@ -536,6 +540,7 @@ func (e *Engine) Status() Status {
 
 			CredentialProblem: e.credProblems[cred.AuthIndex].reason,
 			CredentialBlocked: e.credProblems[cred.AuthIndex].blocked,
+			CredentialIgnited: e.credProblems[cred.AuthIndex].ignited,
 		}
 		plan := providers.PlanOf(cred.Provider, e.plans[cred.AuthIndex])
 		account.Plan, account.DefaultWeight = plan.Name, plan.Weight

@@ -199,7 +199,9 @@
       blocked_5h: "5 小时额度已用完", blocked_7d: "7 天额度已用完", blocked_other: "{0}额度已用完",
       blocked_until: "{0} 重置后恢复点火", blocked_wait: "额度恢复后恢复点火",
       paused_until: "暂停至 {0}", failures: "失败 {0} 次", rolling: "窗口未开始", normal: "正常",
-      suspended: "账号停用", suspended_note: "解封后可手动点火，成功后清除停用标记。仅刷新额度不会清除。",
+      suspended: "账号停用", suspended_note: "解封后点“立即点火”，成功后清除停用标记。仅刷新额度不会清除。",
+      suspended_note_query: "解封后，额度查询成功即清除停用标记。可点“刷新”立即查询。",
+      suspended_note_setup: "解封后需点火成功才能清除停用标记，仅刷新额度不会清除。启用自动点火并选中有 5 小时窗口的额度组后，可点“立即点火”。",
       ignition_note: "每个时刻向每个目标发一次请求。5 小时窗口正在计时时，请求不改变重置时间。窗口重置后 {0} 秒仍在时刻后 9 分钟内时，等到那时再发。5 小时额度已用完时，跳过重置之前的时刻。时刻后 10 分钟内未成功就等下一个时刻，不补点。",
       no_targets: "没有启用点火的额度组。",
       ignite_now: "立即点火",
@@ -394,7 +396,9 @@
       blocked_5h: "5-hour quota used up", blocked_7d: "7-day quota used up", blocked_other: "{0} quota used up",
       blocked_until: "Ignition resumes after the reset at {0}", blocked_wait: "Ignition resumes when the quota recovers",
       paused_until: "Paused until {0}", failures: "{0} failures", rolling: "Window not started", normal: "Normal",
-      suspended: "Suspended", suspended_note: "Once the suspension is lifted, ignite manually; a successful ignition clears the suspended mark. Refreshing the quota alone does not.",
+      suspended: "Suspended", suspended_note: "Once the suspension is lifted, use Ignite now; a successful ignition clears the suspended mark. Refreshing the quota alone does not.",
+      suspended_note_query: "Once the suspension is lifted, the next successful quota query clears the suspended mark. Use Refresh to query now.",
+      suspended_note_setup: "Once the suspension is lifted, only a successful ignition clears the suspended mark; refreshing the quota alone does not. Ignite now is available once ignition is on and a quota group with a 5-hour window is selected.",
       ignition_note: "Sends each target one request per slot. A request during a running 5-hour window leaves its reset time unchanged. If the reset plus {0} seconds falls within 9 minutes after the slot starts, the request waits until then. If the 5-hour quota is used up, slots before the reset are skipped. After 10 minutes without success, ignition waits for the next slot.",
       no_targets: "No quota group has ignition enabled.",
       ignite_now: "Ignite now",
@@ -1432,12 +1436,11 @@
       } else if (cooldown) {
         card.appendChild(el("div", { class: "cell-note", text: translate("cooldown", fmtDateTime(cooldown), fmtIn(cooldown)) }));
       }
-      // The quota of a suspended Antigravity account still reads, so the
-      // card tells what ends the suspension for Lamplighter.
-      if (account.provider === "antigravity" && account.credential_problem === "suspended" && account.credential_blocked) {
+      var suspension = suspensionNote(account);
+      if (suspension) {
         card.appendChild(el("div", { class: "quota-group" }, [
           el("div", {}, [badge("failure", translate("suspended"))]),
-          el("div", { class: "cell-note", text: translate("suspended_note") })
+          el("div", { class: "cell-note", text: suspension })
         ]));
       }
       footer.appendChild(el("div", { class: "account-tools no-snapshot" }, [
@@ -1449,12 +1452,23 @@
     });
   }
 
-  // suspended is set for a target of an Antigravity account marked as
-  // suspended. The mark stops automatic ignition of all its targets, until a
-  // manual ignition works or the sign-in changes, whatever else holds one back.
-  function targetStatus(t, suspended) {
+  // How the suspended mark of an Antigravity account ends, "" while it does
+  // not hold automatic ignition. A mark only quota queries found ends with a
+  // successful one; one an ignition found or confirmed needs an ignition,
+  // whose button shows only for the targets of the ignition table.
+  function suspensionNote(account) {
+    if (account.provider !== "antigravity" || account.credential_problem !== "suspended" || !account.credential_blocked) return "";
+    if (!account.credential_ignited) return translate("suspended_note_query");
+    var ignition = (status.config && status.config.ignition) || {};
+    var button = ignition.enabled && (status.targets || []).some(function (t) { return t.auth_index === account.auth_index; });
+    return translate(button ? "suspended_note" : "suspended_note_setup");
+  }
+
+  // suspension is the suspensionNote of the target's account. The mark stops
+  // automatic ignition of all its targets, whatever else holds one back.
+  function targetStatus(t, suspension) {
     var tr = translate;
-    if (suspended) return { kind: "failure", text: tr("suspended"), title: (t.circuit_reason ? t.circuit_reason + " · " : "") + tr("suspended_note") };
+    if (suspension) return { kind: "failure", text: tr("suspended"), title: (t.circuit_reason ? t.circuit_reason + " · " : "") + suspension };
     if (t.blocked_window) {
       var until = parseTime(t.blocked_until);
       var blocked = t.blocked_window === "5h" || t.blocked_window === "7d" ? tr("blocked_" + t.blocked_window) : tr("blocked_other", t.blocked_window);
@@ -1531,10 +1545,10 @@
       return;
     }
     var today = Math.floor(shifted(new Date()).getTime() / 86400000);
-    var suspended = Object.create(null);
-    (status.accounts || []).forEach(function (a) { if (a.provider === "antigravity" && a.credential_problem === "suspended" && a.credential_blocked) suspended[a.auth_index] = true; });
+    var suspensions = Object.create(null);
+    (status.accounts || []).forEach(function (a) { suspensions[a.auth_index] = suspensionNote(a); });
     status.targets.forEach(function (t) {
-      var st = targetStatus(t, suspended[t.auth_index]), title = groupTitle(t.key, t.label);
+      var st = targetStatus(t, suspensions[t.auth_index]), title = groupTitle(t.key, t.label);
       var action = "ignite:" + t.key, state = actions[action] || (actions[action] = {});
       var button = el("button", { type: "button", class: "btn btn-secondary btn-sm", text: translate("ignite_now"), disabled: !!state.busy, onclick: function () {
         if (!confirm(translate("ignite_confirm", title))) return;

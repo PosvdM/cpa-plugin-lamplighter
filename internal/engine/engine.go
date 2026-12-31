@@ -127,8 +127,8 @@ type Engine struct {
 	releaseAt    time.Time
 	// plans is the raw plan per auth index, a copy of state.Plans.
 	plans map[string]string
-	// credProblems is the credential problem and ignition hold per auth index,
-	// a copy of state.Credentials.
+	// credProblems holds the credential problems per auth index, a copy of
+	// state.Credentials.
 	credProblems map[string]credentialSnapshot
 
 	// Owned by the loop goroutine.
@@ -541,7 +541,7 @@ func (e *Engine) openStores(cfg config.Config) error {
 	e.targets = nil
 	for authIndex, st := range state.Credentials {
 		if st != nil && st.Reason != "" {
-			e.credProblems[authIndex] = credentialSnapshot{st.Reason, !st.Changed}
+			e.credProblems[authIndex] = snapshotCredential(st)
 		}
 	}
 	e.plans = map[string]string{}

@@ -8,7 +8,7 @@ import (
 )
 
 // absentRetention 是账号从 CPA 凭证列表消失后，仍保留其通知基线、点火状态、
-// 套餐和凭证问题的时间。只用成功读到的原始列表判断，停用账号或取消监控不算消失。
+// 套餐、凭证问题和冷却通知记录的时间。只用成功读到的原始列表判断，停用账号或取消监控不算消失。
 const absentRetention = 40 * 24 * time.Hour
 
 // groupAuthIndex 从组键 provider:auth_index:group 取出 auth_index，
@@ -60,6 +60,9 @@ func (e *Engine) retireAbsent(entries []pluginapi.HostAuthFileEntry) {
 	for authIndex := range st.Credentials {
 		mark(authIndex)
 	}
+	for authIndex := range st.CooldownNotices {
+		mark(authIndex)
+	}
 	for key := range st.Groups {
 		authIndex := groupAuthIndex(key)
 		mark(authIndex)
@@ -79,6 +82,7 @@ func (e *Engine) retireAbsent(entries []pluginapi.HostAuthFileEntry) {
 		delete(st.AbsentSince, authIndex)
 		delete(st.Plans, authIndex)
 		delete(st.Credentials, authIndex)
+		delete(st.CooldownNotices, authIndex)
 		delete(e.credProblems, authIndex)
 		delete(e.plans, authIndex)
 		delete(e.credNoticeTried, authIndex)

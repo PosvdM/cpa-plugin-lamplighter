@@ -116,31 +116,67 @@ func TestResetPageBackoff(t *testing.T) {
 	}
 }
 
+// Stopping the engine ends a waiting and a running read with ErrNotRunning, a
+// canceled request with its own error. Neither counts as a failure of the
+// site; any other failed read does.
 func TestResetPageCancel(t *testing.T) {
-	started := make(chan struct{})
+	started := make(chan struct{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(started)
+		if r.URL.Query().Get("page") == "9" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		started <- struct{}{}
 		<-r.Context().Done()
 	}))
 	defer srv.Close()
 	e := New(Options{})
-	e.resetPages["codex"].source.RecordsURL = srv.URL
+	site := e.resetPages["codex"]
+	site.source.RecordsURL = srv.URL
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	done := make(chan error, 1)
-	go func() { _, err := e.ResetPage(ctx, "codex", 1); done <- err }()
-	select {
-	case <-started:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	read := func(ctx context.Context) chan error {
+		done := make(chan error, 1)
+		go func() { _, err := e.ResetPage(ctx, "codex", 1); done <- err }()
+		return done
 	}
+	running := func() {
+		t.Helper()
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+
+	request, leave := context.WithCancel(ctx)
+	done := read(request)
+	running()
 	waiting, stop := context.WithCancel(ctx)
 	stop()
 	if _, err := e.ResetPage(waiting, "codex", 1); !errors.Is(err, context.Canceled) {
 		t.Fatalf("waiting: %v", err)
 	}
+	leave()
+	if err := <-done; !errors.Is(err, context.Canceled) || errors.Is(err, ErrNotRunning) || !site.retryAt.IsZero() {
+		t.Fatalf("canceled during the request: %v, retry at %v", err, site.retryAt)
+	}
+
+	if _, err := e.ResetPage(ctx, "codex", 9); err == nil || errors.Is(err, ErrNotRunning) || errors.Is(err, context.Canceled) || site.retryAt.IsZero() {
+		t.Fatalf("site error: %v, retry at %v", err, site.retryAt)
+	}
+	site.retryAt = time.Time{}
+
+	done = read(ctx)
+	running()
+	queued := read(ctx)
 	e.Stop(time.Second)
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("during request: %v", err)
+	for name, result := range map[string]chan error{"running": done, "queued": queued} {
+		if err := <-result; !errors.Is(err, ErrNotRunning) {
+			t.Fatalf("%s while stopping: %v", name, err)
+		}
+	}
+	if !site.retryAt.IsZero() {
+		t.Fatalf("stopping set a retry at %v", site.retryAt)
 	}
 }

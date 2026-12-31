@@ -91,22 +91,30 @@ func (e *Engine) credentialProblem(authIndex string) string {
 	return ""
 }
 
+// credentialSnapshot 是 Status 使用的凭证问题：原因、是否暂停自动点火，
+// 以及是否要等点火成功才能结束（ignitionConfirmed）。
 type credentialSnapshot struct {
 	reason  string
 	blocked bool
+	ignited bool
 }
 
-// publishCredential 同时发布凭证问题和点火是否暂停。更换凭证后问题仍在，允许按日程重试。
-func (e *Engine) publishCredential(authIndex, reason string) {
+func snapshotCredential(st *store.CredentialState) credentialSnapshot {
+	return credentialSnapshot{reason: st.Reason, blocked: !st.Changed, ignited: ignitionConfirmed(st)}
+}
+
+// publishCredential 发布 state.Credentials 中这个账号的凭证问题。更换凭证后
+// 问题仍在，允许按日程重试。
+func (e *Engine) publishCredential(authIndex string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.credProblems == nil {
 		e.credProblems = map[string]credentialSnapshot{}
 	}
-	if reason == "" {
-		delete(e.credProblems, authIndex)
+	if st := e.state.Credentials[authIndex]; st != nil && st.Reason != "" {
+		e.credProblems[authIndex] = snapshotCredential(st)
 	} else {
-		e.credProblems[authIndex] = credentialSnapshot{reason, e.credentialBlocked(authIndex)}
+		delete(e.credProblems, authIndex)
 	}
 }
 
@@ -136,7 +144,7 @@ func (e *Engine) noteFingerprint(cred *Cred, fingerprint string) {
 	st.Changed = changed
 	clearQueryFailures(st)
 	e.dirty = true
-	e.publishCredential(cred.AuthIndex, st.Reason)
+	e.publishCredential(cred.AuthIndex)
 	if !st.Changed {
 		return
 	}
@@ -215,7 +223,7 @@ func (e *Engine) noteCredentialProblem(ctx context.Context, cred *Cred, group st
 			st.Ignited = true
 		}
 		st.Changed = false
-		e.publishCredential(cred.AuthIndex, st.Reason)
+		e.publishCredential(cred.AuthIndex)
 		clearQueryFailures(st)
 		return
 	}
@@ -226,7 +234,7 @@ func (e *Engine) noteCredentialProblem(ctx context.Context, cred *Cred, group st
 		Source: source, Group: group, Since: now.Unix(), Fingerprint: fingerprint, Ignited: ignited,
 		Notice: noticeProblem, NoticeAt: now.Unix(),
 	}
-	e.publishCredential(cred.AuthIndex, d.Reason)
+	e.publishCredential(cred.AuthIndex)
 	e.credentialEvent(cred, group, d, source, time.Time{})
 	e.sendCredentialNotice(ctx, cred, st, now)
 }
@@ -312,7 +320,7 @@ func (e *Engine) noteCredentialOK(ctx context.Context, cred *Cred, source string
 	now := e.now()
 	*st = store.CredentialState{}
 	e.dirty = true
-	e.publishCredential(cred.AuthIndex, "")
+	e.publishCredential(cred.AuthIndex)
 	label := accountLabel(cred)
 	detail := map[string]string{sourceIgnite: "点火成功", sourceQuery: "额度查询恢复正常"}[source]
 	group := e.accountGroup(cred.AuthIndex)

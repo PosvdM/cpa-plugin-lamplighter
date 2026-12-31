@@ -144,6 +144,48 @@ func TestResetPagesRoute(t *testing.T) {
 	}
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A site that fails answers 502, a read the stopping plugin cuts off 503.
+func TestResetPagesRouteTellsSiteErrorsFromStopping(t *testing.T) {
+	started := make(chan struct{})
+	transport := http.DefaultClient.Transport
+	t.Cleanup(func() { http.DefaultClient.Transport = transport })
+	http.DefaultClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Host, "agyreset") {
+			return nil, errors.New("site down")
+		}
+		close(started)
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	})
+	p := New(nopHost{}, "1.2.3", t.TempDir(), "")
+	defer p.Shutdown()
+	get := func(source string) int {
+		req, _ := json.Marshal(pluginapi.ManagementRequest{Method: "GET", Path: "/v0/management/lamplighter/resets",
+			Query: map[string][]string{"source": {source}, "page": {"1"}}})
+		var resp pluginapi.ManagementResponse
+		json.Unmarshal(result(t, p.Handle("management.handle", req)), &resp)
+		return resp.StatusCode
+	}
+	if code := get("agy"); code != http.StatusBadGateway {
+		t.Fatalf("site error: %d", code)
+	}
+	done := make(chan int, 1)
+	go func() { done <- get("codex") }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no request")
+	}
+	p.Shutdown()
+	if code := <-done; code != http.StatusServiceUnavailable {
+		t.Fatalf("stopping: %d", code)
+	}
+}
+
 func TestStatusHidesSecrets(t *testing.T) {
 	p := New(nopHost{}, "1", t.TempDir(), "")
 	defer p.Shutdown()

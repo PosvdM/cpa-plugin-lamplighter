@@ -353,7 +353,7 @@ test("account cards put the plan by the identity and keep footer actions out of 
     children.filter(Boolean).forEach(child => node.appendChild(child));
     return node;
   };
-  const ctx = context(["renderAccounts", "hiddenGroups", "groupHidden"], {
+  const ctx = context(["renderAccounts", "suspensionNote", "hiddenGroups", "groupHidden"], {
     actions: {},
     accountDrag: null, accountsBehind: false, SENSITIVE: "account-sensitive",
     status: { accounts: [
@@ -419,7 +419,7 @@ test("cards leave out hidden groups and groups without windows", () => {
   };
   const win = [{ id: "five-hour", kind: "5h" }];
   const retired = { key: "antigravity:1:old", label: "", source_label: "", windows: null };
-  const ctx = context(["renderAccounts", "hiddenGroups", "hiddenList", "groupHidden"], {
+  const ctx = context(["renderAccounts", "suspensionNote", "hiddenGroups", "hiddenList", "groupHidden"], {
     actions: {},
     accountDrag: null, accountsBehind: false, SENSITIVE: "account-sensitive",
     status: { config: { hidden_groups: ["antigravity|Claude / GPT"] }, accounts: [
@@ -3727,7 +3727,7 @@ test("a hidden quota group leaves its card block, and an account with only hidde
     return node;
   };
   const win = [{ id: "five-hour", kind: "5h" }];
-  const ctx = context(["renderAccounts", "hiddenGroups", "groupHidden"], {
+  const ctx = context(["renderAccounts", "suspensionNote", "hiddenGroups", "groupHidden"], {
     actions: {},
     accountDrag: null, accountsBehind: false, SENSITIVE: "account-sensitive",
     status: { ...HIDDEN, accounts: [
@@ -4628,7 +4628,7 @@ test("a status refresh keeps the request under way of the buttons it draws again
     children.filter(Boolean).forEach(child => node.appendChild(child));
     return node;
   };
-  const ctx = context(["targetStatus", "renderTargets", "ignitionSlots", "ignitionSlotsText", "targetTime", "runAction"], {
+  const ctx = context(["targetStatus", "suspensionNote", "renderTargets", "ignitionSlots", "ignitionSlotsText", "targetTime", "runAction"], {
     actions: {}, API: "api", lang: "zh", confirm: () => true,
     status: { config: { ignition: { enabled: true, start_hour: 7, end_hour: 23 } }, targets: [{ key: "codex:1:gpt", label: "GPT", consecutive_failures: 0 }] },
     $: id => ({ targets: rows, "ignition-card": card, "ignition-note": note, "target-slots": slots })[id],
@@ -4955,9 +4955,9 @@ test("a suspended Antigravity account says on its card and in the ignition table
     return node;
   };
   const nodes = Object.fromEntries(["accounts", "refresh-all", "targets", "ignition-card", "ignition-note", "target-slots"].map((id) => [id, saveNode("DIV")]));
-  const account = (pin, provider, problem) => ({ name: pin, auth_index: pin, provider, title: provider, credential_problem: problem, credential_blocked: !!problem, groups: [] });
+  const account = (pin, provider, problem) => ({ name: pin, auth_index: pin, provider, title: provider, credential_problem: problem, credential_blocked: !!problem, credential_ignited: !!problem, groups: [] });
   const target = (pin, more) => ({ key: pin + ":g", label: pin, auth_index: pin, consecutive_failures: 0, ...more });
-  const ctx = context(["renderAccounts", "hiddenGroups", "groupHidden", "targetStatus", "renderTargets", "ignitionSlots", "ignitionSlotsText", "targetTime"], {
+  const ctx = context(["renderAccounts", "suspensionNote", "hiddenGroups", "groupHidden", "targetStatus", "renderTargets", "ignitionSlots", "ignitionSlotsText", "targetTime"], {
     actions: {}, accountDrag: null, accountsBehind: false, SENSITIVE: "account-sensitive", rawConfig: {}, masked: false, lang: "zh",
     status: { config: { ignition: { enabled: true, start_hour: 7, end_hour: 23 } }, accounts: [
       account("agy", "antigravity", "suspended"), account("agy-auth", "antigravity", "auth"), account("agy-ok", "antigravity"), account("codex", "codex", "suspended"),
@@ -4983,6 +4983,25 @@ test("a suspended Antigravity account says on its card and in the ignition table
   ]);
   // The way out stays at hand: every row keeps its ignition button.
   assert.ok(nodes.targets.children.every((row) => row.children[6].children[0].textContent === "ignite_now" && !row.children[6].children[0].attrs.disabled));
+  // Without the button, the card tells where it is: ignition is off or no
+  // quota group of the account is a target.
+  const card = () => { ctx.renderAccounts(); return nodes.accounts.children[0].textContent; };
+  const targets = ctx.status.targets;
+  ctx.status.targets = targets.filter((t) => t.auth_index !== "agy");
+  assert.match(card(), /suspendedsuspended_note_setup/);
+  ctx.status.targets = targets;
+  ctx.status.config.ignition.enabled = false;
+  assert.match(card(), /suspendedsuspended_note_setup/);
+  // A suspension only queries found ends with a working query, with or
+  // without the button.
+  ctx.status.accounts[0].credential_ignited = false;
+  assert.match(card(), /suspendedsuspended_note_query/);
+  ctx.status.config.ignition.enabled = true;
+  assert.match(card(), /suspendedsuspended_note_query/);
+  ctx.renderTargets();
+  assert.equal(nodes.targets.children[1].children[5].textContent, "suspendedsuspended_note_query");
+  ctx.status.accounts[0].credential_ignited = true;
+  assert.match(card(), /suspendedsuspended_note(?!_)/);
   // Signing in again releases the hold before a successful ignition clears the problem.
   ctx.status.accounts[0].credential_blocked = false;
   ctx.renderAccounts();
@@ -4991,6 +5010,10 @@ test("a suspended Antigravity account says on its card and in the ignition table
   assert.equal(nodes.targets.children[0].children[5].textContent, "failuresHTTP 403 raw");
   const texts = vm.createContext({});
   vm.runInContext(pageVar("I18N"), texts);
-  assert.equal(vm.runInContext("I18N.zh.suspended_note", texts), "解封后可手动点火，成功后清除停用标记。仅刷新额度不会清除。");
-  assert.match(vm.runInContext("I18N.en.suspended_note", texts), /ignite manually.*Refreshing the quota alone does not/);
+  assert.equal(vm.runInContext("I18N.zh.suspended_note", texts), "解封后点“立即点火”，成功后清除停用标记。仅刷新额度不会清除。");
+  assert.match(vm.runInContext("I18N.zh.suspended_note_query", texts), /额度查询成功即清除.*“刷新”/);
+  assert.match(vm.runInContext("I18N.en.suspended_note_query", texts), /successful quota query clears.*Refresh/);
+  assert.match(vm.runInContext("I18N.zh.suspended_note_setup", texts), /启用自动点火并选中/);
+  assert.match(vm.runInContext("I18N.en.suspended_note_setup", texts), /available once ignition is on/);
+  assert.match(vm.runInContext("I18N.en.suspended_note", texts), /use Ignite now.*Refreshing the quota alone does not/);
 });

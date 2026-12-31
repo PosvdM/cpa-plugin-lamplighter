@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PosvdM/cpa-plugin-lamplighter/internal/config"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/failure"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/notify"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/quota"
@@ -101,13 +102,21 @@ func TestSuspensionRecoveryHintWithAndWithoutWindows(t *testing.T) {
 		return false
 	}
 	for _, windows := range []bool{false, true} {
+		// The page has no button for the account until its quota group is
+		// an ignition target.
+		want := "only a successful ignition clears this flag"
 		if windows {
+			want = "a successful manual ignition on the Lamplighter page"
+			cfg := e.config()
+			cfg.Providers["antigravity"] = config.Provider{Monitor: true, Ignite: true}
+			e.Configure(cfg, nil)
 			e.poll(ctx, e.config(), c.t, "", false)
 			// The query read another fingerprint than "fp".
 			e.noteFingerprint(e.creds["4"], "fp")
+			e.refreshTargets(e.config())
 		}
 		text := mcpText(t, e, "list_quotas", nil)
-		if !strings.Contains(text, `"account_suspended":true`) || !strings.Contains(text, "a successful manual ignition") || !blocked() || !e.credentialBlocked("4") || len(h.executed) != 0 {
+		if !strings.Contains(text, `"account_suspended":true`) || !strings.Contains(text, want) || !blocked() || !e.credentialBlocked("4") || len(h.executed) != 0 {
 			t.Fatalf("windows %v: %s", windows, text)
 		}
 	}
@@ -120,6 +129,132 @@ func TestSuspensionRecoveryHintWithAndWithoutWindows(t *testing.T) {
 	if !blocked() || !e.credentialBlocked("4") {
 		t.Fatal("the refused credential came back and may ignite")
 	}
+	cfg := e.config()
+	cfg.Ignition.Enabled = false
+	e.Configure(cfg, nil)
+	if text := mcpText(t, e, "list_quotas", nil); !strings.Contains(text, "only a successful ignition clears this flag") {
+		t.Fatalf("ignition off: %s", text)
+	}
+}
+
+// The status and tools tell a suspension only quota queries found, which a
+// working query ends, from one an ignition found or confirmed, which it
+// does not, through every change between them and across a restart.
+func TestSuspensionTellsWhatEndsIt(t *testing.T) {
+	const byQuery, byIgnition = "the next successful quota query clears this flag", "An ignition confirmed this suspension"
+	ctx := context.Background()
+	suspended := failure.Diagnosis{Reason: failure.ReasonSuspended}
+	var c *clock
+	var h *fakeHost
+	var dir string
+	rejected := false
+	start := func(t *testing.T) *Engine {
+		c = &clock{t: slotDay(13, 0, 0, 0)}
+		h = standardHost(c)
+		h.files["4"] = `{"access_token":"t4","refresh_token":"r4","project_id":"p4"}`
+		base := h.http
+		h.http = func(req pluginapi.HTTPRequest) pluginapi.HTTPResponse {
+			if rejected && strings.Contains(req.URL, "retrieveUserQuotaSummary") {
+				return pluginapi.HTTPResponse{StatusCode: 403, Body: []byte(tosBody)}
+			}
+			return base(req)
+		}
+		dir = t.TempDir()
+		e, _ := newTestEngineIn(t, h, c, dir)
+		return e
+	}
+	poll := func(e *Engine, reject bool) {
+		rejected = reject
+		c.add(5 * time.Minute)
+		e.poll(ctx, e.config(), c.t, "", false)
+		e.refreshTargets(e.config())
+	}
+	expect := func(t *testing.T, e *Engine, step string, problem, blocked, ignited bool, note string) {
+		t.Helper()
+		for _, a := range e.Status().Accounts {
+			if a.AuthIndex != "4" {
+				continue
+			}
+			if (a.CredentialProblem == failure.ReasonSuspended) != problem || a.CredentialBlocked != blocked || a.CredentialIgnited != ignited {
+				t.Fatalf("%s: account %+v", step, a)
+			}
+			text := mcpText(t, e, "list_quotas", map[string]string{"provider": "antigravity"})
+			if strings.Contains(text, `"account_suspended":true`) != problem || note == "" && strings.Contains(text, "suspension_note") || !strings.Contains(text, note) {
+				t.Fatalf("%s: want %q in %s", step, note, text)
+			}
+			return
+		}
+		t.Fatalf("%s: no Antigravity account", step)
+	}
+
+	t.Run("query only", func(t *testing.T) {
+		e := start(t)
+		poll(e, true)
+		expect(t, e, "found", true, true, false, byQuery)
+		e.saveState()
+		e, _ = newTestEngineIn(t, h, c, dir)
+		poll(e, true)
+		expect(t, e, "after a restart", true, true, false, byQuery)
+		poll(e, false)
+		expect(t, e, "lifted", false, false, false, "")
+		if len(h.executed) != 0 {
+			t.Fatalf("%d ignitions", len(h.executed))
+		}
+	})
+	t.Run("confirmed by an ignition", func(t *testing.T) {
+		e := start(t)
+		poll(e, true)
+		cred := e.creds["4"]
+		e.noteCredentialProblem(ctx, cred, e.accountGroup("4"), suspended, sourceIgnite, e.credentialFingerprint(cred))
+		expect(t, e, "confirmed", true, true, true, byIgnition)
+		poll(e, false)
+		expect(t, e, "a query works", true, true, true, byIgnition)
+		e.noteCredentialOK(ctx, cred, sourceIgnite)
+		expect(t, e, "ignited", false, false, false, "")
+	})
+	t.Run("new sign-in", func(t *testing.T) {
+		for _, ignited := range []bool{false, true} {
+			e := start(t)
+			poll(e, true)
+			note := "The next successful quota query will clear it."
+			if ignited {
+				note = "A successful ignition will clear it."
+				e.noteCredentialProblem(ctx, e.creds["4"], e.accountGroup("4"), suspended, sourceIgnite, e.credentialFingerprint(e.creds["4"]))
+			}
+			e.noteFingerprint(e.creds["4"], "new-sign-in")
+			expect(t, e, "signed in", true, false, ignited, note)
+			h.files["4"] = `{"access_token":"t4-new","refresh_token":"r4-new","project_id":"p4"}`
+			poll(e, false)
+			if ignited {
+				expect(t, e, "a query works", true, false, true, note)
+			} else {
+				expect(t, e, "a query works", false, false, false, "")
+			}
+		}
+	})
+	t.Run("state without the ignited field", func(t *testing.T) {
+		for _, source := range []string{sourceQuery, sourceIgnite} {
+			e := start(t)
+			e.state.Credentials = map[string]*store.CredentialState{"4": {Reason: failure.ReasonSuspended, Source: source, Fingerprint: e.credentialFingerprint(&Cred{AuthIndex: "4"})}}
+			e.dirty = true
+			e.saveState()
+			e, _ = newTestEngineIn(t, h, c, dir)
+			if _, err := e.loadCreds(e.config()); err != nil {
+				t.Fatal(err)
+			}
+			note := byQuery
+			if source == sourceIgnite {
+				note = byIgnition
+			}
+			expect(t, e, source+" loaded", true, true, source == sourceIgnite, note)
+			poll(e, false)
+			if source == sourceIgnite {
+				expect(t, e, source+" after a query", true, true, true, note)
+			} else {
+				expect(t, e, source+" after a query", false, false, false, "")
+			}
+		}
+	})
 }
 
 // Rejected queries count for one credential only, also across a restart.

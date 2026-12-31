@@ -85,6 +85,10 @@ func (e *Engine) ResetPage(ctx context.Context, source string, page int) (notify
 	site.attempts = append(site.attempts, now)
 	data, wait, err := notify.FetchResetPage(ctx, site.source, page, http.DefaultClient, "cpa-plugin-lamplighter/"+e.version)
 	if err != nil {
+		// 插件停止会取消请求，这不是站点的错误，也不计退避。
+		if e.stopping() {
+			return notify.ResetPage{}, ErrNotRunning
+		}
 		if !errors.Is(err, context.Canceled) {
 			site.retryAt = e.now().Add(max(wait, 30*time.Second))
 		}
