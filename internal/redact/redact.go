@@ -13,6 +13,9 @@ import (
 // Omitted stands for a value left out.
 const Omitted = "…"
 
+// fieldNames are the names of fields that hold a credential.
+const fieldNames = `access_token|refresh_token|id_token|client_secret|api[_-]?key|private_key|password|secret|token`
+
 var (
 	// urlPattern is an absolute URL: a scheme, "://" and everything up to
 	// a space, a quote or an angle bracket.
@@ -33,7 +36,8 @@ var (
 	// quotes and one in single quotes, each with backslash escapes; a bare
 	// word, which does not start with "{" or "[" (an object or an array is
 	// left to the rules for its own fields); or a quote that is not closed,
-	// as in a body cut off, with the word after it.
+	// as in a body cut off, with the text after it up to a double quote or
+	// the end of the line.
 	//
 	// A string in escaped double quotes is a string of a JSON body quoted
 	// in a string, so its escapes are escaped once more: \\\ before any
@@ -42,8 +46,8 @@ var (
 	// "/", \\\/; \\ before another character any other escape of it; and \
 	// before a character other than a quote or backslash an escape of the
 	// outer string. \" alone ends it.
-	fieldPattern = regexp.MustCompile(`(?i)\b(access_token|refresh_token|id_token|client_secret|api[_-]?key|private_key|password|secret|token)((?:\\?["'])?\s*[:=]\s*)` +
-		`(?:\\"((?:[^\\]|\\\\\\.|\\\\[^"\\]|\\[^"\\])*)\\"|"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^\s"'&,;}\]{\[\\][^\s"'&,;}\]\\]*)|(\\?["'])[^\s"'&,;}\]\\]+)`)
+	fieldPattern = regexp.MustCompile(`(?i)\b(` + fieldNames + `)((?:\\?["'])?\s*[:=]\s*)` +
+		`(?:\\"((?:[^\\]|\\\\\\.|\\\\[^"\\]|\\[^"\\])*)\\"|"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^\s"'&,;}\]{\[\\][^\s"'&,;}\]\\]*)|(\\?["'])[^\s"'&,;}\]\\](?:[^"\\\n]|\\.)*)`)
 	// separators is the text between two strings of a JSON body: what a
 	// quoted value holds when its first quote closes the string the name
 	// is in.
@@ -68,13 +72,24 @@ var (
 //     field value is left out whole and keeps its quotes; an object or
 //     array value is left to the rules for its own fields.
 //
-// Everything else, line breaks and JSON quoting included, stays as it is,
-// so that a redacted JSON error body still parses. Text of a redacted text
-// is that text.
+// The strings of a JSON text, alone or within s, are redacted one by one
+// (jsonTexts), so that a redacted JSON error body still parses. Redacting
+// malformed fragments again may change them further.
 func Text(s string) string {
 	if s == "" {
 		return s
 	}
+	// JSON keys can end with a space, colon or equals sign. The plain
+	// text rules cannot tell whether the next value belongs to such a key.
+	if strings.ContainsAny(s, `"[{`) {
+		return jsonTexts(s)
+	}
+	return plain(s)
+}
+
+// plain is Text for a text without JSON that parses. JSON that does not,
+// such as a body cut off, keeps its quotes where the rules allow.
+func plain(s string) string {
 	s = urlPattern.ReplaceAllStringFunc(s, URL)
 	s = emailPattern.ReplaceAllStringFunc(s, Email)
 	s = schemePattern.ReplaceAllString(s, "${1}${2}"+Omitted)

@@ -123,6 +123,10 @@ func ignitionTarget(cfg config.Config, group *GroupView) bool {
 func (e *Engine) collectTargets(cfg config.Config) []target {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.collectTargetsLocked(cfg)
+}
+
+func (e *Engine) collectTargetsLocked(cfg config.Config) []target {
 	var out []target
 	for _, group := range e.groups {
 		if t, ok := e.targetLocked(cfg, group); ok {
@@ -210,7 +214,8 @@ func (e *Engine) nextDue(cfg config.Config) time.Time {
 	return next
 }
 
-// refreshTargets rebuilds the ignition status shown on the page.
+// refreshTargets 在主循环中记录点火计划，只发布调度状态的副本。窗口随每次
+// 读取更新，展示用的时间由 targetViewsLocked 按状态快照中的窗口计算。
 func (e *Engine) refreshTargets(cfg config.Config) {
 	if e.state == nil {
 		return
@@ -219,9 +224,29 @@ func (e *Engine) refreshTargets(cfg config.Config) {
 	now := e.now()
 	targets := e.collectTargets(cfg)
 	e.clearUnloadedPlans()
-	views := make([]TargetView, 0, len(targets))
+	states := make(map[string]store.TargetState, len(targets))
 	for _, t := range targets {
 		ts := e.state.Target(t.group.Key)
+		if _, blocked := exhaustedWindow(t.group, now); !blocked && cfg.Ignition.Enabled && !e.credentialBlocked(t.cred.AuthIndex) {
+			e.dueAt(schedule, t, ts, now)
+		}
+		states[t.group.Key] = *ts
+	}
+	e.mu.Lock()
+	e.targets = states
+	e.mu.Unlock()
+}
+
+// 调用方持有 mu。Plan 只修改局部副本，读取状态不改变实际点火计划。
+func (e *Engine) targetViewsLocked(cfg config.Config, now time.Time) []TargetView {
+	schedule := e.schedule(cfg)
+	views := make([]TargetView, 0, len(e.targets))
+	for _, t := range e.collectTargetsLocked(cfg) {
+		state, ok := e.targets[t.group.Key]
+		if !ok {
+			continue
+		}
+		ts := &state
 		view := TargetView{
 			Key:                 t.group.Key,
 			Label:               t.group.Label,
@@ -242,8 +267,8 @@ func (e *Engine) refreshTargets(cfg config.Config) {
 		if w, blocked := exhaustedWindow(t.group, now); blocked {
 			view.BlockedWindow = quota.ShortLabel(w.Label)
 			view.BlockedUntil = w.Reset
-		} else if cfg.Ignition.Enabled && !e.credentialBlocked(t.cred.AuthIndex) {
-			view.NextDue = e.dueAt(schedule, t, ts, now)
+		} else if cfg.Ignition.Enabled && !e.credProblems[t.cred.AuthIndex].blocked {
+			view.NextDue, _ = schedule.Plan(ts, t.reset, t.usedUp, now)
 			// The slot skipped may be closed already (ClosedSlotEpoch),
 			// which must not hide why.
 			open := *ts
@@ -255,9 +280,7 @@ func (e *Engine) refreshTargets(cfg config.Config) {
 		}
 		views = append(views, view)
 	}
-	e.mu.Lock()
-	e.targets = views
-	e.mu.Unlock()
+	return views
 }
 
 func epochTime(epoch float64) time.Time {
@@ -585,6 +608,11 @@ var errModelList = errors.New("读取模型列表失败")
 // slot. A request already handed to CPA is not taken back: until CPA
 // returns the stream ID there is no way to cancel it.
 //
+// Without a model list, the configured model or the last working one is
+// sent. Neither may belong to another quota group of the provider
+// (providers.CheckGroup): such a configured model returns ErrNoModel, as
+// with a list, and such a last working model is not used.
+//
 // A model list that fails because the engine stops or ctx ends returns
 // context.Canceled.
 func (e *Engine) execute(ctx context.Context, cfg config.Config, t target, manual bool) (string, sentResponse, error) {
@@ -602,8 +630,11 @@ func (e *Engine) execute(ctx context.Context, cfg config.Config, t target, manua
 	var candidates []string
 	switch {
 	case err != nil && override != "":
+		if err := providers.CheckGroup(spec, t.group.SourceLabel, override); err != nil {
+			return "", empty, fmt.Errorf("%w: %v", ignite.ErrNoModel, err)
+		}
 		candidates = []string{override}
-	case err != nil && ts.LastModel != "":
+	case err != nil && ts.LastModel != "" && providers.CheckGroup(spec, t.group.SourceLabel, ts.LastModel) == nil:
 		// Keep igniting with the last working model while the list is unavailable.
 		candidates = []string{ts.LastModel}
 	case err != nil:

@@ -66,6 +66,45 @@ func TestAntigravityClaudeGPTPrefersNonThinkingClaude(t *testing.T) {
 	}
 }
 
+// An override of another quota group is refused. One whose name tells no
+// family can be a CPA alias and passes, but is no automatic candidate.
+func TestOverrideMustBelongToQuotaGroup(t *testing.T) {
+	const gemini, thirdParty = "Gemini", "Claude / GPT"
+	list := append([]string{"tab-model", "gemini-claude-opus-4-5"}, union...)
+	for _, tc := range []struct {
+		group, model string
+		ok           bool
+	}{
+		{gemini, "gemini-3-flash", true},
+		{gemini, "gemini-pro-agent", true},
+		{gemini, "claude-sonnet-4-6", false},
+		{gemini, "gpt-oss-120b-medium", false},
+		{gemini, "gemini-claude-opus-4-5", false},
+		{gemini, "tab-model", true},
+		{thirdParty, "claude-opus-4-6-thinking", true},
+		{thirdParty, "gpt-oss-120b-medium", true},
+		{thirdParty, "gemini-3-flash", false},
+		{thirdParty, "gemini-claude-opus-4-5", true},
+		{thirdParty, "tab-model", true},
+	} {
+		got, err := Candidates(antigravity, tc.group, tc.model, list)
+		if (err == nil) != tc.ok || tc.ok && !reflect.DeepEqual(got, []string{tc.model}) {
+			t.Errorf("%s for %s: got %v %v", tc.model, tc.group, got, err)
+		}
+	}
+	for _, group := range []string{gemini, thirdParty} {
+		got, err := Candidates(antigravity, group, "", list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, model := range got {
+			if err := CheckGroup(antigravity, group, model); err != nil || model == "tab-model" {
+				t.Errorf("automatic candidate %s of %s: %v", model, group, err)
+			}
+		}
+	}
+}
+
 func TestOverrideMustExist(t *testing.T) {
 	if got, err := Candidates(codex, "", "gpt-6-sol", union); err != nil || !reflect.DeepEqual(got, []string{"gpt-6-sol"}) {
 		t.Fatalf("got %v %v", got, err)

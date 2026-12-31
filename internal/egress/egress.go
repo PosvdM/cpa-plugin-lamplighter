@@ -30,7 +30,11 @@ type HostHTTP interface {
 	HTTPDo(ctx context.Context, req pluginapi.HTTPRequest, timeout time.Duration) (pluginapi.HTTPResponse, error)
 }
 
-const maxResponseBytes = 4 << 20
+const (
+	maxResponseBytes = 4 << 20
+	// maxTransports bounds the transports kept for reuse.
+	maxTransports = 32
+)
 
 // Egress implements quota.Doer.
 type Egress struct {
@@ -38,7 +42,14 @@ type Egress struct {
 	Timeout time.Duration
 
 	mu         sync.Mutex
-	transports map[string]*http.Transport
+	transports map[string]*cachedTransport // by proxyKey
+	uses       uint64                      // calls of transport, the clock of cachedTransport.used
+}
+
+// cachedTransport is a transport and when it was last used.
+type cachedTransport struct {
+	*http.Transport
+	used uint64
 }
 
 // Do sends req through the credential proxy when proxyURL is set and through
@@ -94,24 +105,70 @@ func (e *Egress) Do(ctx context.Context, proxyURL string, req quota.Request) (qu
 	return quota.Response{Status: resp.StatusCode, Header: resp.Header, Body: body}, nil
 }
 
+// transport returns the transport of proxyURL, shared by the spellings of
+// the same address (proxyKey). It keeps the maxTransports used last; a
+// request in progress on a dropped one runs to its end.
 func (e *Egress) transport(proxyURL string) (*http.Transport, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if transport, ok := e.transports[proxyURL]; ok {
-		return transport, nil
-	}
-	transport, mode, err := proxyutil.BuildHTTPTransport(proxyURL)
-	if err != nil {
+	key, ok := proxyKey(proxyURL)
+	if !ok {
 		return nil, fmt.Errorf("凭证 proxy_url 无效，已跳过请求: %s", proxyutil.Redact(proxyURL))
 	}
-	if transport == nil || mode == proxyutil.ModeInherit {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.uses++
+	if cached, ok := e.transports[key]; ok {
+		cached.used = e.uses
+		return cached.Transport, nil
+	}
+	if len(e.transports) >= maxTransports {
+		oldest := ""
+		for k, cached := range e.transports {
+			if first, ok := e.transports[oldest]; !ok || cached.used < first.used {
+				oldest = k
+			}
+		}
+		e.transports[oldest].CloseIdleConnections()
+		delete(e.transports, oldest)
+	}
+	transport, mode, err := proxyutil.BuildHTTPTransport(proxyURL)
+	if err != nil || transport == nil || mode == proxyutil.ModeInherit {
 		return nil, fmt.Errorf("凭证 proxy_url 无效，已跳过请求: %s", proxyutil.Redact(proxyURL))
 	}
 	if e.transports == nil {
-		e.transports = make(map[string]*http.Transport)
+		e.transports = make(map[string]*cachedTransport)
 	}
-	e.transports[proxyURL] = transport
+	e.transports[key] = &cachedTransport{Transport: transport, used: e.uses}
 	return transport, nil
+}
+
+// proxyKey returns the cache key of proxyURL as CPA reads it
+// (proxyutil.Parse), and false for a setting that names no exit. In the key
+// of an address only the scheme and the ASCII letters of the host name are
+// in lower case: the user name, password, path and query, and the zone of
+// an IPv6 address, may be case-sensitive, and lower-casing other letters
+// can turn one host name into another.
+func proxyKey(proxyURL string) (string, bool) {
+	setting, err := proxyutil.Parse(proxyURL)
+	switch {
+	case err != nil:
+		return "", false
+	case setting.Mode == proxyutil.ModeDirect:
+		return "direct", true
+	case setting.Mode != proxyutil.ModeProxy:
+		return "", false
+	}
+	normal := *setting.URL // url.Parse has put the scheme in lower case
+	host, zone, hasZone := strings.Cut(normal.Host, "%")
+	normal.Host = strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, host)
+	if hasZone {
+		normal.Host += "%" + zone
+	}
+	return normal.String(), true
 }
 
 // ErrRedirectAway is the error of SameHostRedirect for a redirect to

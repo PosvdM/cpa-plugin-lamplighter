@@ -3,10 +3,12 @@
 package plugin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -228,6 +230,7 @@ func managementRegistration() map[string]any {
 		"routes": []route{
 			{Method: http.MethodGet, Path: apiBase + "/status", Description: "Lamplighter status"},
 			{Method: http.MethodGet, Path: apiBase + "/history", Description: "Lamplighter quota history"},
+			{Method: http.MethodGet, Path: apiBase + "/resets", Description: "Resets published by Did Codex Reset and Agy Reset"},
 			{Method: http.MethodPost, Path: apiBase + "/refresh", Description: "Query quota now"},
 			{Method: http.MethodPost, Path: apiBase + "/ignite", Description: "Ignite one quota window now"},
 			{Method: http.MethodPost, Path: apiBase + "/test-notify", Description: "Send a test notification to every channel"},
@@ -288,6 +291,23 @@ func (p *Plugin) handleManagement(req pluginapi.ManagementRequest) pluginapi.Man
 			return errorResponse(http.StatusInternalServerError, err)
 		}
 		return jsonResponse(http.StatusOK, resp)
+	case "GET " + apiBase + "/resets":
+		page, err := strconv.Atoi(req.Query.Get("page"))
+		if err != nil || page < 1 {
+			return errorResponse(http.StatusBadRequest, errors.New("page 必须为正整数"))
+		}
+		// Like CheckRelease, the read ends by its own timeout or when the
+		// plugin stops: the plugin RPC does not tell when the browser leaves.
+		data, err := p.engine.ResetPage(context.Background(), req.Query.Get("source"), page)
+		switch {
+		case errors.Is(err, engine.ErrResetSource):
+			return errorResponse(http.StatusBadRequest, err)
+		case errors.Is(err, engine.ErrNotRunning):
+			return errorResponse(http.StatusServiceUnavailable, err)
+		case err != nil:
+			return errorResponse(http.StatusBadGateway, errors.New("暂时无法读取重置记录"))
+		}
+		return jsonResponse(http.StatusOK, data)
 	case "POST " + apiBase + "/refresh":
 		return actionResponse(p.engine.Refresh(strings.TrimSpace(body.AuthIndex)), p)
 	case "POST " + apiBase + "/ignite":

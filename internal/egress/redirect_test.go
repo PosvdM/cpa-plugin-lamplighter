@@ -56,7 +56,7 @@ func TestRedirectFromHTTPSToHTTP(t *testing.T) {
 		w.Write([]byte("usage"))
 	}))
 	defer server.Close()
-	e := &Egress{transports: map[string]*http.Transport{"direct": server.Client().Transport.(*http.Transport)}}
+	e := &Egress{transports: map[string]*cachedTransport{"direct": {Transport: server.Client().Transport.(*http.Transport)}}}
 	resp, err := e.Do(context.Background(), "direct", quota.Request{Method: "GET", URL: server.URL + "/plain", Header: http.Header{"Chatgpt-Account-Id": {"acc"}}})
 	if err != nil || resp.Status != http.StatusFound {
 		t.Fatalf("status %d, err %v", resp.Status, err)

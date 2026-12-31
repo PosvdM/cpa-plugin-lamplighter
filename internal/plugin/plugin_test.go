@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -72,7 +73,7 @@ func TestManagementRoutesAndPage(t *testing.T) {
 		Resources []struct{ Path, Menu string }   `json:"resources"`
 	}
 	json.Unmarshal(result(t, p.Handle("management.register", nil)), &reg)
-	if len(reg.Routes) != 7 || reg.Resources[0].Path != "/page" || reg.Resources[0].Menu != "Lamplighter" {
+	if len(reg.Routes) != 8 || reg.Resources[0].Path != "/page" || reg.Resources[0].Menu != "Lamplighter" {
 		t.Fatalf("registration %+v", reg)
 	}
 
@@ -115,6 +116,31 @@ func TestManagementRoutesAndPage(t *testing.T) {
 		if resp.StatusCode != 503 {
 			t.Fatalf("%s before the loop starts must answer 503, got %d", path, resp.StatusCode)
 		}
+	}
+}
+
+// The reset pages come through the management API, which CPA authenticates.
+// An unknown site or page is refused before any request, and a stopped
+// plugin reads nothing.
+func TestResetPagesRoute(t *testing.T) {
+	p := New(nopHost{}, "1.2.3", t.TempDir(), "")
+	defer p.Shutdown()
+	get := func(source, page string) int {
+		t.Helper()
+		req, _ := json.Marshal(pluginapi.ManagementRequest{Method: "GET", Path: "/v0/management/lamplighter/resets",
+			Query: map[string][]string{"source": {source}, "page": {page}}})
+		var resp pluginapi.ManagementResponse
+		json.Unmarshal(result(t, p.Handle("management.handle", req)), &resp)
+		return resp.StatusCode
+	}
+	for _, query := range [][2]string{{"other", "1"}, {"", "1"}, {"codex", "-1"}, {"agy", "0"}, {"agy", ""}, {"codex", "x"}} {
+		if code := get(query[0], query[1]); code != http.StatusBadRequest {
+			t.Errorf("%v: %d", query, code)
+		}
+	}
+	p.Shutdown()
+	if code := get("codex", "1"); code != http.StatusServiceUnavailable {
+		t.Fatalf("stopped: %d", code)
 	}
 }
 

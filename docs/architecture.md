@@ -19,7 +19,7 @@ Lamplighter 是用 Go 编写、以 `-buildmode=c-shared` 构建的 CPA 原生插
 | `internal/ignite` | 点火时刻表、滑动占位判断、失败分类和失败保护 |
 | `internal/failure` | 把点火和额度查询的上游错误分成凭证失效、账号停用、限流，并提炼一句话摘要 |
 | `internal/redact` | 错误文字的脱敏，见“错误文本的脱敏” |
-| `internal/notify` | Bark 和 webhook 发送、额度提醒、重置信号转发（Did Codex Reset、Agy Reset） |
+| `internal/notify` | Bark 和 webhook 发送、额度提醒、第三方重置信号的读取和转发（Did Codex Reset、Agy Reset） |
 | `internal/release` | 读取 GitHub 上的最新 Release，比较版本号 |
 | `internal/store` | `state.json`、额度历史和实例锁 |
 | `internal/web` | 管理页面，HTML、CSS、JS 分文件编辑，运行时合成一个文档 |
@@ -36,16 +36,17 @@ Lamplighter 是用 Go 编写、以 `-buildmode=c-shared` 构建的 CPA 原生插
 | 方法和路径 | 作用 |
 | --- | --- |
 | `GET /v0/management/lamplighter/status` | 状态页数据，配置中的密钥只显示是否已设置。`providers` 按显示顺序列出支持的服务（`id`、`title`、能否点火 `ignite`、中英文的模型提示 `model_hint`、可勾选的点火额度组 `groups` 及说明 `groups_hint`），`group_order` 是额度组的显示顺序；每个窗口带 `kind`（`5h` 或 `7d`，其他长度的窗口没有这个字段） |
-| `GET /v0/management/lamplighter/history?range=1h\|3h\|6h\|12h\|24h\|26h\|4d\|8d\|15d\|1mo\|36d&window=5h\|7d` | 额度历史和点火事件，默认 `24h`。`window` 为 `5h` 或 `7d` 时只返回这种窗口的系列，省略或为其他值时返回全部窗口；点火事件不按窗口筛选。每个系列的第一个点是范围开始前的最后一个样本（往前最多找一天，`historyLead`；分段时不与后面的样本合并），曲线因此画到横轴左端，页面在左端裁掉它；范围内没有样本的系列和插件不认识的额度组的系列（见“数据”）不返回。5 小时额度按小时、7 天额度按天，依次是：1 个单位；半个窗口加 1（`3h`、`4d`）；一个窗口加 1（`6h`、`8d`）；半天或半月，能完整显示两个窗口（`12h`、`15d`）；一天或一个月（`24h`、`1mo`）；五个窗口加 1（`26h`、`36d`）。`1mo` 从插件时区上个月的同一日期（该月没有这一天时取最后一天）到现在 |
+| `GET /v0/management/lamplighter/history?range=1h\|3h\|6h\|12h\|24h\|26h\|4d\|8d\|15d\|1mo\|36d&window=5h\|7d` | 额度历史和点火事件，默认 `24h`。`window` 为 `5h` 或 `7d` 时只返回这种窗口的系列，省略或为其他值时返回全部窗口；点火事件不按窗口筛选。每个系列的第一个点是范围开始前的最后一个样本（往前最多找一天，`historyLead`；分段时不与后面的样本合并），曲线因此画到横轴左端，页面在左端裁掉它；范围内没有样本、但有这样一个样本的窗口也返回，只含这一个点。插件不认识的额度组的系列（见“数据”）不返回。5 小时额度按小时、7 天额度按天，依次是：1 个单位；半个窗口加 1（`3h`、`4d`）；一个窗口加 1（`6h`、`8d`）；半天或半月，能完整显示两个窗口（`12h`、`15d`）；一天或一个月（`24h`、`1mo`）；五个窗口加 1（`26h`、`36d`）。`1mo` 从插件时区上个月的同一日期（该月没有这一天时取最后一天）到现在 |
+| `GET /v0/management/lamplighter/resets?source=codex\|agy&page=…` | [重置排期和历史记录](#重置排期和历史记录)。`page` 从 1 开始，每页最多 10 条。返回 `items`、`more`、上游记录数 `total` 和缓存剩余秒数 `fresh_for`。参数错误返回 400，插件停用或正在停止返回 503，读取失败返回 502 |
 | `POST /v0/management/lamplighter/refresh` | 立即主动查询，`{"auth_index": "..."}` 只查一个账号 |
 | `POST /v0/management/lamplighter/ignite` | 立即点火，`{"target": "<额度组 key>"}` |
-| `POST /v0/management/lamplighter/test-notify` | 同时向已配置的渠道发送测试通知，`results` 中每个渠道一项：`channel`、`ok`、`error`，webhook 还有 `response`（响应的前 200 字）和 `unchecked`（没有设置 `success_json`，只检查了 HTTP 状态码） |
+| `POST /v0/management/lamplighter/test-notify` | 同时向已配置的渠道发送测试通知，`results` 中每个渠道一项：`channel`、`ok`、`error`，webhook 还有 `response`（允许显示时取脱敏后的前 200 字，见“渠道”）和 `unchecked`（没有设置 `success_json`，只检查了 HTTP 状态码） |
 | `POST /v0/management/lamplighter/language` | 记录通知语言，`{"language": "zh-CN"}`；中文的各种写法记为 `zh`，其他语言记为 `en` |
 | `POST /v0/management/lamplighter/check-update` | 检查新版本，返回状态；页面打开时调用 |
 
 页面注册为资源 `GET /v0/resource/plugins/lamplighter/page`，菜单名为 `Lamplighter`。资源本身不需要认证，页面中的数据请求都带管理密钥。页面从管理中心保存在 `localStorage` 的 `cli-proxy-auth` 中读取密钥：支持以 `location.host` 做可逆 XOR 混淆的 `enc::v2::`、同时使用 `location.host` 和 User-Agent 的 `enc::v1::`，以及不带前缀的明文 JSON。读不到时让用户输入并只保存在 `sessionStorage`。
 
-设置通过 CPA 的 `PATCH /v0/management/plugins/lamplighter/config` 自动保存：开关和勾选框的 `change` 事件触发保存，文本和数字在失焦或按回车时保存，每次只提交改动字段所在的顶层键；三档提醒阈值校验 `notice ≥ low ≥ critical` 后一起提交。`bark_url` 和 `cpa_base_url` 去掉尾部斜线，空的 CPA 地址和 MCP 监听地址按后端默认值保存，避免已应用判断与后端规整结果不一致。该接口只合并顶层键，所以 `ignition`、`providers`、`recovery_notify` 等对象以已保存的对象为基础整体提交。保存依次进行，后一次以前一次写入的配置为基础；数字不满足输入框的范围或步长时不保存；同一顶层键中其他不合格的数字框也不随之提交，保留已保存的值和草稿，三档提醒阈值要三个框都合格才提交。清空数字框时显示已保存的值，并清除这一项的保存失败；阈值要另外两档也是已保存的值且顺序正确。
+设置通过 CPA 的 `PATCH /v0/management/plugins/lamplighter/config` 自动保存：开关和勾选框的 `change` 事件触发保存，文本和数字在失焦或按回车时保存，每次只提交改动字段所在的顶层键；三档提醒阈值校验 `notice ≥ low ≥ critical` 后一起提交。`bark_url` 和 `cpa_base_url` 去掉尾部斜线，空的 CPA 地址和 MCP 监听地址按后端默认值保存，避免已应用判断与后端规整结果不一致。该接口只合并顶层键，所以 `ignition`、`providers`、`recovery_notify` 等对象以已保存的对象为基础整体提交。保存依次进行，后一次以前一次写入的配置为基础；数字不满足输入框的范围或步长时不保存；同一顶层键中其他不合格的数字框也不随之提交，保留已保存的值和草稿，三档提醒阈值要三个框都合格才提交。清空数字框时恢复已保存的值并清除旧报错。清空一档阈值时，若另外两档还有未保存的改动，页面重新校验并一起保存三档阈值；仍不合格时提示当前原因。
 
 浏览器会把为本站保存的密码（通常是管理密钥）填进密码输入框。设置中只有 `models_api_key` 是密码框，它的值按以下规则保存：输入框没有焦点时由浏览器填入（匹配 `:autofill` 或 `:-webkit-autofill`）的值来自页面加载时的自动填入，不保存也不提示；与当前管理密钥相同的值不保存，并提示这是管理密钥；其他非空值先用它请求 `GET /v1/models`（插件读取模型列表的请求），返回 401 或 403 时不保存并提示 CPA 不接受这个 key，其他结果（包括请求失败）照常保存。拒绝保存时保留输入草稿并显示失败原因；页面加载时的自动填入恢复为已保存的值。该输入框还带有让 1Password、Bitwarden 和 LastPass 跳过它的属性。`models_api_key` 输入框设为 `autocomplete="one-time-code"`：Chrome 的密码管理不把这类字段当作密码，表单中没有其他密码框时只把它作为备用字段，不在页面加载时自动填入，也不在修改后弹出保存或更新密码的提示。`autocomplete="off"` 对密码框不起作用，`new-password` 会让 Chrome 提示生成强密码，所以都不使用。
 
@@ -61,11 +62,13 @@ Lamplighter 是用 Go 编写、以 `-buildmode=c-shared` 构建的 CPA 原生插
 
 状态读取连续失败 2 次（`STATUS_FAILURES_STALE`）时，页顶的 `#stale-notice` 写明页面上的数据停在哪个时间，并提供“重新加载”按钮；读取恢复后自动消失。
 
-页面中的时间按插件的时区显示。配置了 `timezone` 时，`offsetSeconds` 用 `Intl.DateTimeFormat` 按时区名算出各时刻的偏移，所以跨夏令时的时间按那时的钟点显示；没有配置时区名或浏览器不认识它时，用状态接口的 `utc_offset_seconds`（CPA 服务器或 `timezone_offset_hours` 的当前偏移），不用浏览器的时区。显示用的时区变化时，`renderZoneChange` 用已加载的历史重画图表，不重新请求。
+页面中的时间按插件的时区显示。配置了 `timezone` 时，`offsetSeconds` 用 `Intl.DateTimeFormat` 按时区名算出各时刻的偏移，所以跨夏令时的时间按那时的钟点显示；没有配置时区名或浏览器不认识它时，用状态接口的 `utc_offset_seconds`（CPA 服务器或 `timezone_offset_hours` 的当前偏移），不用浏览器的时区。显示用的时区变化时，`renderZoneChange` 用已加载的历史重画图表，不重新请求。`offsetSeconds` 按时区名缓存 `Intl.DateTimeFormat`，浏览器不认识的时区名也只尝试一次。
 
-页顶、卡片区标题栏和曲线详情标题栏的眼睛按钮共用一个打码开关，状态保存在 `localStorage` 的 `lamplighter-mask-accounts` 中（`1` 为打码），脚本加载时即应用到根元素，首次渲染前生效；各浏览器分别保存。HTML 中的账号标识及“账号”区的输入框使用 `.account-sensitive` 和 CSS `blur`，SVG 图表文字使用模糊滤镜；敏感标识集合同时读取当前账号、事件标签和历史系列标签，包含改名及删除后仍保留的名称。历史系列的 `label` 与 `source_label` 不同时纳入，`auth_index` 总是纳入（`accountSecrets`）。事件标签整体标为敏感，详情中的标签、错误摘要（`params.summary`，没有时为页面提炼的一行，见下文“事件列表”）和错误原文（`params.error`）也整体标为敏感。以下事件的详情整段标为敏感：`error` 事件；事件本身没有 `params`、也没有存储的 `label` 的旧事件（不看由 `group` 推出的标签）；没有 `params` 且为失败或警告样式的旧事件（`ignite_failed`、`ignite_paused`、`notify_failed`、`error`、`model_refused`、`cooldown_stale`、`plan_change`、`exhausted`，以及未知类型中级别为 error 或 warn 的），因为这些原文可能提到已删除或改名的账号，按当前账号名替换遮不住。旧的成功类事件和带 `params` 的事件仍只遮住账号名和错误原文。概览及详情的点火悬停提示沿用相同规则。打码时省略含账号名的 `title` 提示，以及事件行的推送标记和事件详情的悬停提示，无障碍标签使用账号序号；清空名称等确认对话框保留原文。此开关不改变接口数据或 DOM 中的原始文本。
+页顶、卡片区标题栏和曲线详情标题栏的眼睛按钮共用一个打码开关，状态保存在 `localStorage` 的 `lamplighter-mask-accounts` 中（`1` 为打码），脚本加载时即应用到根元素，首次渲染前生效；各浏览器分别保存。HTML 中的账号标识及“账号”区的输入框使用 `.account-sensitive` 和 CSS `blur`，SVG 图表文字使用模糊滤镜；敏感标识集合同时读取当前账号、事件标签和历史系列标签，包含改名及删除后仍保留的名称。历史系列的 `label` 与 `source_label` 不同时纳入，`auth_index` 总是纳入（`accountSecrets`）。`accountSecrets` 缓存这份名单，修改服务、账号、状态事件、历史事件或历史系列时须替换相应数组，不能只改数组元素，否则名单可能漏掉新名称。事件标签整体标为敏感，详情中的标签、错误摘要（`params.summary`，没有时为页面提炼的一行，见下文“事件列表”）和错误原文（`params.error`）也整体标为敏感。以下事件的详情整段标为敏感：`error` 事件；事件本身没有 `params`、也没有存储的 `label` 的旧事件（不看由 `group` 推出的标签）；没有 `params` 且为失败或警告样式的旧事件（`ignite_failed`、`ignite_paused`、`notify_failed`、`error`、`model_refused`、`cooldown_stale`、`plan_change`、`exhausted`，以及未知类型中级别为 error 或 warn 的），因为这些原文可能提到已删除或改名的账号，按当前账号名替换遮不住。旧的成功类事件和带 `params` 的事件仍只遮住账号名和错误原文。概览及详情的点火悬停提示沿用相同规则。打码时省略含账号名的 `title` 提示，以及事件行的推送标记和事件详情的悬停提示，无障碍标签使用账号序号；清空名称等确认对话框保留原文。此开关不改变接口数据或 DOM 中的原始文本。
 
-账号卡片的头部只显示服务标签（含非默认权重倍数）和邮箱。底部的 `.account-head.cell-note` 左侧显示套餐，右侧依次放置“刷新”和相机按钮；按钮使用 `.no-snapshot`，不出现在导出的图片中。底部行在卡片拉伸时贴齐内容区底边，套餐名称过长时单行省略。有套餐的卡片保留头部及原套餐行占用的高度，无套餐或无额度内容的卡片增加相同样式的底部操作行。卡片区标题栏的操作位置独立于卡片内部布局。
+账号卡片按每列至少 296 px、列间距 12 px 排列，不足一列时用满可用宽度。各种宽度下卡片头部都是两行：第一行左侧是服务标签（含账号后缀和非默认权重），右侧是套餐名，套餐名最多占 45%；第二行单独显示邮箱，没有邮箱时显示凭证文件名。三项过长时单行省略，完整内容在悬停提示中；打码时账号标签和邮箱不带悬停提示。每个额度组下面显示读取来源和时间，最后一个组的这行与“刷新”和相机按钮共用卡片底栏。按钮区带有 `.no-snapshot`，导出的图片不含按钮。卡片区标题栏的操作位置独立于卡片内部布局。
+
+“自动点火”显示点火时刻和时区，调度说明收在“点火规则”中。页面宽度不超过 940 px 时，表格的每一行按额度组排成列表项，模型、状态和“立即点火”按钮保持可见，三个时间单元格用 `data-label` 显示列名。日期按页面显示时区的日历日判断是否为今天或明天，其他日期显示月日。
 
 卡片、卡片区和曲线详情图的相机按钮调用 `snapshotPng`，克隆目标节点并移除 `.no-snapshot` 操作按钮，将当前样式、主题和模糊状态通过 SVG `foreignObject` 绘制到 canvas，按设备像素比生成 PNG，再通过 `ClipboardItem` 写入剪贴板。曲线详情图的截图对象是 `#chart-detail-wrap`，标题行和图表在这个容器里。截图外框的内边距、背景及静态样式统一定义在 `page.css` 的 `.snapshot-frame` 规则中，离屏测量和 SVG 导出使用同一份样式。过程不加载页面外资源，避免 canvas 被跨源内容污染；动画、过渡和悬停样式不参与截图。只有安全上下文中支持图片剪贴板的浏览器启用按钮，复制仍受浏览器权限限制。
 
@@ -81,9 +84,9 @@ MCP 设置读取 `status.mcp` 显示监听状态；开启时没有有效密钥�
 
 页面标题旁的图标从 GitHub 加载仓库中的 `assets/logo.png`，更换图标不需要发布新版本。`raw.githubusercontent.com` 无法访问（例如在中国大陆）或 5 秒内没有加载完时，改经 `ghfast.top` 镜像加载；仍然失败时不显示。
 
-图表的筛选按钮（`.segmented`）和设置中的三选一开关（`.mode-switch`）共用一套滑块：`page.js` 的 `placeThumb` 测量选中项的位置和尺寸（取不含缩放的小数值），写入滑块的 CSS 变量。各选项宽度不同，所以按测量值定位。用户点选时滑块带回弹滑过去并挤压一下；其他情况直接定位：代码改变选中项时（如首次填入设置、恢复筛选条件）直接调用 `placeThumb`，切换语言、窗口尺寸变化和从隐藏变为可见时由监听控件及其选项尺寸的 `ResizeObserver` 调用。时间范围按钮只在切换额度窗口或语言时重建，点选时原地更新 `aria-pressed`，滑块才能滑动。点击已选中的按钮不改变选择；图表读取失败时，这样的点击会重新读取。系统设置减少动态效果时，`prefers-reduced-motion` 规则关闭这些动画；该规则放在 `page.css` 末尾，以覆盖前面定义的过渡。
+图表和重置的筛选按钮（`.segmented`）和设置中的三选一开关（`.mode-switch`）共用一套滑块：`page.js` 的 `placeThumb` 测量选中项的位置和尺寸（取不含缩放的小数值），写入滑块的 CSS 变量。各选项宽度不同，所以按测量值定位。用户点选时滑块带回弹滑过去并挤压一下；其他情况直接定位：代码改变选中项时（如首次填入设置、恢复筛选条件）直接调用 `placeThumb`，切换语言、窗口尺寸变化和从隐藏变为可见时由监听控件及其选项尺寸的 `ResizeObserver` 调用。时间范围按钮只在切换额度窗口或语言时重建，点选时原地更新 `aria-pressed`，滑块才能滑动。点击已选中的按钮不改变选择；图表读取失败时，这样的点击会重新读取。系统设置减少动态效果时，`prefers-reduced-motion` 规则关闭这些动画；该规则放在 `page.css` 末尾，以覆盖前面定义的过渡。
 
-页面文字都在 `page.js` 的 `I18N` 词典中，中文和英文各一份；`page.html` 中的静态文字用 `data-i18n`（以及 `data-i18n-placeholder`、`data-i18n-title`、`data-i18n-aria-label`）标出词条，其中的中文原文只在脚本应用语言前显示。语言跟随管理中心：先读父页面根元素的 `lang`（管理中心每次切换语言都会更新它）并监听变化，单独打开时读 `localStorage` 的 `cli-proxy-language`，再退回到浏览器语言；`zh` 开头的显示中文，其余显示英文。状态接口的 `language` 与页面语言不同时，页面调用 `POST .../language` 上报，失败时在下一次刷新状态时重试。
+页面的界面文案在 `page.js` 的 `I18N` 词典中，中文和英文各一份；`page.html` 中的静态文字用 `data-i18n`（以及 `data-i18n-placeholder`、`data-i18n-title`、`data-i18n-aria-label`）标出词条，其中的中文原文只在脚本应用语言前显示。语言跟随管理中心：先读父页面根元素的 `lang`（管理中心每次切换语言都会更新它）并监听变化，单独打开时读 `localStorage` 的 `cli-proxy-language`，再退回到浏览器语言；`zh` 开头的显示中文，其余显示英文。状态接口的 `language` 与页面语言不同时，页面调用 `POST .../language` 上报，失败时在下一次刷新状态时重试。
 
 事件文字由页面按事件的 `params` 用当前语言拼出（见下文“数据”）。没有 `params` 的旧事件显示存下的中文原文。上游返回的错误原文和推送标题不翻译：推送标题本来就是按通知语言生成的。
 
@@ -91,10 +94,10 @@ MCP 设置读取 `status.mcp` 显示监听状态；开启时没有有效密钥�
 
 - **推送标记**：`notify` 和 `notify_failed` 事件按 `params.notify_kind` 挂到触发它的事件行尾，显示“已推送”或“推送失败”，悬停显示推送标题。对应关系（`NOTIFY_TRIGGERS`）：`recovery` 对应 `reset`，`circuit` 对应 `ignite_paused`，`cooldown` 对应 `cooldown_stale`，`plan` 对应 `plan_change`，`credential`、`suspended`、`rate_limited` 对应 `credential_invalid`，`credential_ok` 对应 `credential_restored`，`codex_reset` 对应 `codex_reset`，`agy_reset` 对应 `agy_reset`。推送与触发事件的时间差有范围限制（`NOTIFY_LAG`）：重置信号（`codex_reset`、`agy_reset`）以外的种类为触发事件之后 70 分钟内，因为发送失败的推送会随之后的轮询重试最长 1 小时；重置信号为前后 5 分钟内，因为引擎先发送推送，再记录同名事件。触发事件还须属于同一额度组：两边都有 `group` 时比较 `group`，否则比较标签；重置信号不属于任何账号，要求两边都没有 `group`。有多个候选时挂到时间最近的一条。`recovery` 带 `windows` 时按窗口 ID 匹配，每个窗口挂最近的一条；不带时挂最近的一条及其 60 秒内的同组重置。候选是已并入凭证问题行的 `ignite_paused` 时（见“凭证问题”），推送挂在那一行。`quota`、`reminder` 和找不到触发事件的推送单独成行；单独成行的重置信号推送本身没有标签，标签列显示网站名（`RESET_SITES`）。没有 `notify_kind` 的旧事件按标题推断种类（`notifyKind`）。
 - **5 小时重置**：`reset` 事件中 5 小时窗口的默认隐藏（连同挂在上面的推送），开关状态保存在 `localStorage` 的 `lamplighter-events-5h` 中。窗口种类取 `params.kind`，旧事件按窗口 ID 推断。耗尽事件总是显示。
-- **错误**：列表中的错误只显示一行：优先用 `params.summary`，否则由 `errorSummary` 提炼（JSON 之前的文字，加上 JSON 中的 HTTP 状态码 · reason · message；解析不出时取第一行），超过 160 个字符（`ERROR_CHARS`）截断；完整原文在悬停提示中。手动点火失败（`manual` 为 `1`）只显示摘要，不显示重试时间。`ignite_paused` 没有 `until` 时，`reason` 为 `auth` 或 `suspended` 显示“暂停，等待更新凭证”或“暂停，账号已停用”加摘要，其余只显示摘要。
+- **错误**：列表显示错误摘要：优先用 `params.summary`，否则由 `errorSummary` 提炼（JSON 之前的文字，加上 JSON 中的 HTTP 状态码 · reason · message；解析不出时取第一行），超过 160 个字符（`ERROR_CHARS`）截断；完整原文在悬停提示中。手动点火失败（`manual` 为 `1`）只显示摘要，不显示重试时间。`ignite_paused` 没有 `until` 时，`reason` 为 `auth` 或 `suspended` 显示“暂停，等待更新凭证”或“暂停，账号已停用”加摘要，其余只显示摘要。
 - **凭证问题**：`credential_invalid` 按 `reason` 显示凭证失效、账号停用、被限流三种徽标。同一额度组前后 60 秒内（`PAUSE_PAIR`）的 `ignite_paused` 并入时间最近的 `credential_invalid` 那一行，不单独显示。`source` 为 `ignite` 或并入了暂停时，详情是摘要后加“· 点火已暂停”，有 `until`（取凭证事件的，没有时取并入的暂停的）时改为“· 点火暂停到 时间”；其余情况下，限流且有 `until` 时加“· 限流到 时间”。悬停提示每项一行，依次为“HTTP 状态码 · code · summary”（缺少的部分省略）、`appeal_url`（有才写）、并入的暂停事件的 `params.error` 原文（有才写）；查询发现、没有并入暂停的 `credential_invalid` 只有前两项。打码时不显示悬停提示。`appeal_url` 是 http 或 https 地址时显示申诉链接。
-- **列宽**：各行用 CSS subgrid 共用列表的列，额度组一列按最长的名称自适应宽度（`fit-content(220px)`），更长的名称省略，详情占其余宽度；宽度不超过 640 px 时时间一列，类型、额度组和详情依次排在第二列。
-- **额度组名称**：一个账号有多个额度组时（`sharedGroups`，如 Antigravity 的 Gemini 和 Claude / GPT，或报告了 Fable 的 Claude 账号），这些额度组的名称只说明模型，“Claude / GPT”容易被当成 Claude 账号，所以图表各行、合计行、数据表、自动点火表和事件的标签列在前面加上服务名（如“Antigravity · Claude / GPT”）。标题由 `groupName` 生成；标签已经是服务名本身或以“服务名#”开头时不加。账号卡片中额度组在服务标签下方，不加；后端和 MCP 的标签不变。概览图左侧标签区放不下时（`fitName` 用画布按行名的字体测量宽度），改用服务的短名（`serviceShort`，Antigravity 为 `AG`），仍放不下时在字素之间截断额度组名的末尾（`graphemes`）。凭证事件和它们的推送的标签是账号的标签，不加服务名。
+- **日期和列宽**：事件经过筛选和条数限制后，按页面显示时区的日期分组。各行用 CSS subgrid 对齐，时间列只显示时分。页面宽度不超过 800 px 时，时间、类型和额度组排在第一行，详情和推送标记排在下面。宽屏下四列并排，额度组一列最多占 220 px，名称和详情都可以换行。
+- **额度组名称**：一个账号有多个额度组时（`sharedGroups`，如 Antigravity 的 Gemini 和 Claude / GPT，或报告了 Fable 的 Claude 账号），这些额度组的名称只说明模型，“Claude / GPT”容易被当成 Claude 账号，所以图表各行、合计行、数据表、自动点火表和事件的标签列在前面加上服务名（如“Antigravity · Claude / GPT”）。标题由 `groupName` 生成；标签已经是服务名本身或以“服务名#”开头时不加。账号卡片中额度组在服务标签下方，不加；后端和 MCP 的标签不变。概览图的名称区域放不下时（`fitName` 用画布按行名的字体测量宽度），改用服务的短名（`serviceShort`，Antigravity 为 `AG`），仍放不下时在字素之间截断额度组名的末尾（`graphemes`）。凭证事件和它们的推送的标签是账号的标签，不加服务名。
 
 页面的视觉样式与管理中心一致：CSS 变量沿用管理中心 `src/styles/themes.scss` 的名称和取值（浅色、纯白、深色三套），额度条和图表通过 `quotaLevel` 共用满、高、中、低、空五档颜色：原始值接近 100% 为满、接近 0% 为空（`LEVEL_EPSILON` 为 `1e-6`，容纳加权平均的浮点误差）；中间按前两档提醒阈值划分（默认 >50% 为高，>20% 为中，其余为低），满额和耗尽有独立颜色。判断先于显示值取整，因此 99.6% 不使用满额颜色；中、低的分界与通知标题的 🟡、🟠 一致，遥测数字使用等宽字体。页面与管理中心同源，主题直接读取父页面根元素的 `data-theme`，并监听其变化；单独打开时退回到管理中心保存在 `localStorage` 的 `cli-proxy-theme`。管理中心改了配色时，同步更新 `internal/web/page.css` 中的变量。
 
@@ -160,7 +163,9 @@ MCP 设置读取 `status.mcp` 显示监听状态；开启时没有有效密钥�
   - 5 小时额度用当前速度（`currentRate`），表示照这个速度用下去的结果。速度只用样本，不用估算值：单账号行取样本的累计最低值（`sampleFloor`，算法与概览条带相同）；合计行在各账号的样本时刻，取各账号此前最后一个样本的累计最低值按权重平均（`pooledSamples`）。从本周期最后一次上升之后开始，再做自底向上的分段线性拟合，用最后一段的斜率（`recentSlope`）。拟合从每两个相邻样本一段开始，相邻两段合成一条最小二乘直线后，所有样本离直线都不超过 2 个百分点（`QUANTUM`）时合并，误差最小的先合并。额度按整数百分比上报，样本是台阶状的，相邻两个样本之间的斜率不是 0 就是很陡，所以不直接求导；回看多长由分段决定，用量变化处会切开。被动样本最多晚一分钟写入，最后一个被动样本超过 2 分钟（`HOLD_AFTER`）没有变化时，才把它的值延续到现在参与拟合，停用之后延长线逐渐变平。主动样本每个查询间隔写入一次，最后一个主动样本要超过 1.5 个采样间隔才延续到现在，否则每个查询间隔的后半段延长线都会变平。最后一个样本还没有延续到现在时，曲线停在这个样本，延长线和斜纹也从这里开始；如果曲线保持最后的值画到现在，延长线却仍按此前的速度下降，看起来就像向右错开了一段。延续到现在之后，曲线画到现在，延长线从现在开始。突然大量使用后的头几分钟，最后一段只有几个样本，估计的用完时间偏早，之后逐渐后移。
   - 7 天额度用本周期日均（`cycleRate`）：本周期已用的额度（100 减去 `sampleFloor` 的最后一个值）除以周期开始以来的时间。周期起点是状态接口中当前窗口的 `reset` 减去 7 天，不用样本中检测到的重置。没有重置时间、重置时间已过、周期还没开始，或最后一个样本早于周期起点时不画。合计行取各账号日均速度按权重的平均值，每个账号用自己的重置时间，只计入满足上述条件的账号。
   - 延长线的评估：用 2026-10-03 到 10-20 的全部历史逐周期回放，每个时刻只用当时已有的样本预测重置时的剩余额度，再与实际值比较。7 天额度（两个周期）用最后一段斜率的平均误差为 20.0 个百分点，用固定回看 24、48 小时为 13.5、12.3，用本周期日均为 9.9。7 天额度通常白天使用、夜间停用，最后一段只反映当晚的集中使用，用完时间估计得过早；固定回看时间同样受使用节奏影响，所以不用。5 小时额度（69 个周期）的各种外推都不比“之后不再使用”准确，之后还会用多少基本无法预测，所以保留当前速度。回放期间没有一次用到 0%，用完时间的准确度没有评估。
-- **详情图标题行**：图表宽度不小于 640 px（左侧标签区 `labelW` 至少 190 px）、且标题行不高于图表时，`placeDetailHead` 把标题行竖排放进图表左侧与概览图对齐留出的空白，右侧留 `SIDE_GAP`（46 px）给纵轴刻度；否则标题行放在图表上方。低额度阈值的纵轴标签最多保留一位小数（`axisPercent`），最长的“99.9%”也放得进这 46 px。
+- **图表布局**：概览和详情共用 `geometry` 的横轴。图表宽度小于 760 px 时，名称、读数和倒计时排在条带上方，每行可点区域高 44 px。横轴左边留 46 px 给纵轴刻度，右边留 52 px 给曲线末值。宽屏的名称和读数分列在条带两端。图下直接显示额度颜色和斜纹的含义，其余图例放在“图表说明”中。
+- **详情图标题行**：图表宽度不小于 760 px、标题行不高于图表时，`placeDetailHead` 把标题行竖排放进图表左侧与概览图对齐留出的空白，右侧留 `SIDE_GAP`（46 px）给纵轴刻度；否则标题行放在图表上方。低额度阈值的纵轴标签最多保留一位小数（`axisPercent`），最长的“99.9%”也放得进这 46 px。
+- **触摸**：点按或横拖详情图时，提示和竖线跟随触点，横拖出界时停在时间轴的边缘，松手后保留。后台刷新或旋转屏幕后，只要所选行、窗口和范围不变，且触点对应的时刻仍在时间轴内，就用新数据重新显示该时刻的读数。点按绘图区外部时清除提示。详情图容器的 `touch-action: pan-y pinch-zoom` 把上下滚动和双指缩放留给浏览器。浏览器接管手势时，页面通过 `pointercancel` 清除提示。
 - **悬停**：在概览图或详情图上悬停时，竖线吸附到详情图当前行（多账号为合计线）离鼠标最近的读数（`readingsOf`，合计行为各账号的样本时刻），不停在没有读数的估算点和重置点上（`snapTime`）。该行在鼠标所在时刻是实测值时，吸附缺数据阈值以内的读数；是估算值时（合计行要求所有账号都是估算值），只吸附半个采样间隔以内、不超过 4 像素（`SNAP_PX`）、且不超过这段估算四分之一长度（`estimatedSpan`）的读数，以便查看估算值；很短的估算段（例如 3 小时范围中重置后 2 分钟的一段）中间的一半也指得到。没有可吸附的读数时，竖线停在鼠标所在的时间。提示中的时间和各行数值都取竖线的时刻（`rowAt`）：单账号行取估算线在该时刻的值（`lineAt`），吸附到的读数处是读数本身，估算处是该时刻的估算值，与画出的直线一致；合计行按“多账号合计”的方法计算该时刻的值，所以展开的各账号与合计一致。详情图获得焦点后，键盘左右键同样只在读数之间移动。在现在右侧悬停时，竖线跟随鼠标，详情图的提示显示该时刻延长线的值和匀速参考值，概览图不显示提示。
 
 使用的宿主回调：
@@ -185,7 +190,7 @@ CPA 在转发插件管理请求之前用管理密钥鉴权，并一次性写回�
 
 ### 协议与鉴权
 
-服务采用无会话状态的 Streamable HTTP，支持 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`。请求版本为 `2025-03-26` 或 `2025-06-18` 时原样协商，不支持时建议 `2025-06-18`；后续 `MCP-Protocol-Version` 若存在必须受支持。POST 请求只返回 `application/json`，不建立 SSE：所有 `Accept` 头（不区分大小写）中都没有 `application/json`、`application/*` 或 `*/*` 时返回 406，没有 `Accept` 头时照常回答；通知返回 202 且无正文，GET 返回 405。`2025-03-26` 接受最多 50 项的 JSON-RPC 批次，`2025-06-18` 拒绝批次。请求体最多 1 MiB，读取和写入有超时限制。每个服务实例最多同时执行 4 次工具调用，批处理内的每次调用也占用同一组名额；名额不足立即返回 JSON-RPC `-32000` 忙碌错误，调用方可稍后重试，不进入等待队列。`list_quotas`、`get_quota_history` 和 `get_quota_events` 的调用超时为 10 秒，`refresh_quotas` 为 180 秒。关闭、停用或替换监听器会显式取消已登记请求，关闭服务等待取消后的处理退出；历史扫描和预测计算沿用调用 context，在循环中检查取消。
+服务采用无会话状态的 Streamable HTTP，支持 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`。请求版本为 `2025-03-26` 或 `2025-06-18` 时原样协商，不支持时建议 `2025-06-18`；后续 `MCP-Protocol-Version` 若存在必须受支持。POST 请求只返回 `application/json`，不建立 SSE：所有 `Accept` 头（不区分大小写）中都没有 `application/json`、`application/*` 或 `*/*` 时返回 406，没有 `Accept` 头时照常回答；通知返回 202 且无正文，GET 返回 405。`2025-03-26` 接受最多 50 项的 JSON-RPC 批次，`2025-06-18` 拒绝批次。批次按顺序执行，从开始处理请求起共用 185 秒（含读请求体），余下 5 秒用于写响应。到期后取消正在等待的调用，后续工具调用返回 `isError` 并提示拆分批次，不再执行。已经交给引擎的刷新仍可能在后台完成。请求体最多 1 MiB，读取和写入有超时限制。每个服务实例最多同时执行 4 次工具调用，批处理内的每次调用也占用同一组名额；名额不足立即返回 JSON-RPC `-32000` 忙碌错误，调用方可稍后重试，不进入等待队列。`list_quotas`、`get_quota_history` 和 `get_quota_events` 的调用超时为 10 秒，`refresh_quotas` 为 180 秒。关闭、停用或替换监听器会显式取消已登记请求，关闭服务等待取消后的处理退出；历史扫描和预测计算沿用调用 context，在循环中检查取消。
 
 每次请求验证 `Authorization: Bearer <mcp_key>`（方案不区分大小写），先对双方的密钥求 SHA-256，再常量时间比较，避免泄露密钥长度和前缀。出现 `Origin` 时只接受 http/https 的 `localhost`（不区分大小写）或回环 IP，不解析任意主机名，拒绝其他来源和多个 Origin。代理不能把外部 Origin 改写成本机来源。鉴权及 HTTP 传输错误使用对应状态码；JSON-RPC 解析、请求、参数和方法错误使用标准错误码，工具执行错误使用 `isError` 结果。
 
@@ -195,9 +200,9 @@ CPA 在转发插件管理请求之前用管理密钥鉴权，并一次性写回�
 
 `CallTool` 在读取数据前检查受 `engine.mu` 保护的状态：`enabled == false` 时返回 `ready: false`、`state: "disabled"` 和 `certain: false`；引擎未运行、正在停止，或 `lastPoll` 为零且 `pollErrs[""]` 为空时，返回 `ready: false`、`state: "starting"`、`certain: false`、`retry_after_seconds: 30` 及说明。这些结果不附带数据，不设置工具错误，避免启动期间把未加载账号的历史误标为 `retired account`。凭证列表读取失败视为已就绪，以免启动状态无限持续。`refresh_quotas` 仅要求引擎运行；在账号匹配后，运行状态复查和限流占位共用 `engine.mu`，停止或停用先发生的请求不占用限流。未知工具仍返回错误。
 
-- `list_quotas` 仅返回当前窗口，按服务及额度组汇总；一个账号的几个额度组同属一个服务和 `source_label` 时（如 Claude 的主额度组和 Opus、Sonnet 额度组）只列一条，窗口合在一起，`next_ignition` 取最早的；每个账号带 `credential_invalid`（已确认的凭证失效，或最近一次查询为认证失败）和 `account_suspended`（已确认的账号停用），取自状态接口账号的 `credential_problem`；每个窗口的合计只计入拥有该窗口的账号，权重依次取 `account_weights`、套餐默认权重、1。给出每个窗口最先预计耗尽的账号。5 小时速度采用当前周期累计最低读数的分段最小二乘拟合，最大偏差 2 个百分点，最多 256 个输入点；7 天速度采用本周期累计使用量除以周期已过时间。缺失周期或样本时预测为空；超过 15 分钟或 3 个查询间隔（取较长者）未更新时标记过旧并停止预测。7 天匀速剩余为距重置占整个周期的比例，每日匀速预算为 `100/7`，同时给出实剩、差值和剩余每天可用量。不能确认窗口是否开始时返回空值。窗口、下次点火和窗口是否开始在同一次加锁中取（`Status` 带上 `startStatesLocked` 的结果），之后再读历史，所以读历史期间应用的新读数不会让一次返回混用新旧状态。
-- `get_quota_history` 与 `list_quotas` 使用可取消的流式历史查询，扫描时先按所选账号、服务和窗口筛选，再按时间桶只保留最后一个样本；范围之前 24 小时内的样本每个系列只保留最新的一条，作为前驱，与管理历史相同（`store.History.QuerySampled`）。此过程不全量保留原始记录。`get_quota_history` 的桶长度至少为管理历史的分段长度和所选范围的 1/2000（按秒取整，最少 1 秒）中的较大者；聚合中间结果最多 20000 个桶，超限返回工具错误。`list_quotas` 只读取要拟合速度的窗口的样本：7 天窗口的速度按本周期平均计算，不读历史；其余已开始、读数不过旧、不是未开始占位的窗口从它们最早的周期开始时间读起，不读范围前的样本，桶长度按窗口数取，使这些系列合计不超过 18000 个桶（`listSeriesBuckets`）。历史读取失败（调用被取消除外）时照常返回当前额度，只把需要历史的速度和耗尽预测留空，并带 `history_unavailable: true`，`forecast_note` 中说明原因。结果排序和预测计算只处理有界集合。`get_quota_history` 保留消失的窗口，按服务、账号、窗口筛选后每个系列最多 200 点、单次最多 2000 点，采样保留首尾，返回格式不含管理历史的 `resets`。不再有这个额度组的现有账号的历史，额度组为 `retired quota pool`；已删除账号的历史使用匿名的 `retired account` 标识。管理历史不返回引擎不认识的额度组的系列，这些历史只能经 MCP 查询，见“数据”。
-- `refresh_quotas` 将请求交给原有引擎命令队列，全局每 60 秒一次（引擎运行期间已接受的刷新失败也计入，未运行或停用时不占用限流），超限给出等待秒数和时间。等待上限 180 秒；连接关闭或超时结束等待，已进入引擎的查询可能继续完成。
+- `list_quotas` 仅返回当前窗口，按服务及额度组汇总；一个账号的几个额度组同属一个服务和 `source_label` 时（如 Claude 的主额度组和 Opus、Sonnet 额度组）只列一条，窗口合在一起，`next_ignition` 取最早的；每个账号带 `credential_invalid`（已确认的凭证失效，或最近一次查询为认证失败）和 `account_suspended`（已确认的账号停用），取自状态接口账号的 `credential_problem`，Antigravity 账号停用时另带 `suspension_note`，说明怎样清除停用标记；每个窗口的合计只计入拥有该窗口的账号，权重依次取 `account_weights`、套餐默认权重、1。给出每个窗口最先预计耗尽的账号。5 小时速度采用当前周期累计最低读数的分段最小二乘拟合，最大偏差 2 个百分点，最多 256 个输入点；7 天速度采用本周期累计使用量除以周期已过时间。缺失周期或样本时预测为空；超过 15 分钟或 3 个查询间隔（取较长者）未更新时标记过旧并停止预测。7 天匀速剩余为距重置占整个周期的比例，每日匀速预算为 `100/7`，同时给出实剩、差值和剩余每天可用量。不能确认窗口是否开始时返回空值。窗口、下次点火和窗口是否开始在同一次加锁中取（`Status` 带上 `startStatesLocked` 的结果），之后再读历史，所以读历史期间应用的新读数不会让一次返回混用新旧状态。
+- `get_quota_history` 与 `list_quotas` 使用可取消的流式历史查询，扫描时先按所选账号、服务和窗口筛选，再按时间桶只保留最后一个样本（`store.History.QuerySampled`）。`window=5h` 或 `7d` 也在分桶前筛选，其他种类的样本不占桶数。`get_quota_history` 只为范围内有样本的窗口返回系列，并带上范围之前 24 小时内最近的一个样本（前驱）。此过程不全量保留原始记录。`get_quota_history` 的桶长度至少为管理历史的分段长度和所选范围的 1/2000（按秒取整，最少 1 秒）中的较大者；聚合中间结果最多 20000 个桶，超限返回工具错误。`list_quotas` 只读取要拟合速度的窗口的样本，分桶前排除晚于各窗口状态快照中 `observed_at` 的样本（历史时间精确到秒）：7 天窗口的速度按本周期平均计算，不读历史；其余已开始、读数不过旧、不是未开始占位的窗口从它们最早的周期开始时间读起，不读范围前的样本，桶长度按窗口数取，使这些系列合计不超过 18000 个桶（`listSeriesBuckets`）。历史读取失败（调用被取消除外）时照常返回当前额度，只把需要历史的速度和耗尽预测留空，并带 `history_unavailable: true`，`forecast_note` 中说明原因。结果排序和预测计算只处理有界集合。`get_quota_history` 保留消失的窗口，按服务、账号、窗口筛选后每个系列最多 200 点、单次最多 2000 点，采样保留首尾，返回格式不含管理历史的 `resets`。不再有这个额度组的现有账号的历史，额度组为 `retired quota pool`；已删除账号的历史使用匿名的 `retired account` 标识。管理历史不返回引擎不认识的额度组的系列，这些历史只能经 MCP 查询，见“数据”。
+- `refresh_quotas` 将请求交给原有引擎命令队列，全局每 60 秒一次（引擎运行期间已接受的刷新失败也计入，未运行或停用时不占用限流），超限给出等待秒数和时间。返回的 `as_of` 是引擎执行完刷新的时刻。等待上限 180 秒；引擎在接下命令前重启时返回错误；连接关闭或超时结束等待，已进入引擎的查询可能继续完成。
 - `get_quota_events` 从最近保留的最多 200 条引擎事件中筛选重置、耗尽、点火成功/失败和凭证问题（`credential_invalid`、`credential_restored`），支持 `since` 和最多 100 条的 `limit`。事件带 `reason`（`auth`、`suspended`、`rate_limited`，只输出这三个取值），凭证事件还带 `source`（`ignite`、`query`）；账号还没有额度组时，凭证事件的 `group` 为空。重置和耗尽事件独立于通知渠道记录，窗口消失或首次返回不产生事件。
 
 CPA 的 `sdk/cliproxy/auth` 在请求执行中应用模型别名、会话亲和、可用凭据、模型冷却及选择器。插件 SDK 不提供完整的模型到凭据路由快照，因此 `model` 查询保守地保留候选额度组并标记 `certain: false`；不根据模型名称猜测唯一账号。
@@ -212,7 +217,7 @@ CPA 的 `sdk/cliproxy/auth` 在请求执行中应用模型别名、会话亲和�
 | `Monitor`、`Ignite` | 默认是否监控、点火 |
 | `Fetch` | 主动查询，返回额度组 |
 | `Headers` | 解析模型请求的响应头；为空表示响应头里没有额度，被动跳过对该服务不生效 |
-| `Ignition` | 点火协议、请求体、候选模型、模型提示、可勾选的额度组；为空表示不点火，设置页显示“不支持点火” |
+| `Ignition` | 点火协议、请求体、候选模型、模型所属的额度组系列（`Family`）、模型提示、可勾选的额度组；为空表示不点火，设置页显示“不支持点火” |
 
 `providers.Lookup` 按服务名或别名查找（忽略大小写，`_` 视同 `-`）。凭证列表中的服务名换成 `ID` 存进 `Cred.Provider`，原始写法存进 `Cred.HostProvider`。配置中用别名写的服务键在解析时换成 `ID`。
 
@@ -230,11 +235,11 @@ CPA 的 `sdk/cliproxy/auth` 在请求执行中应用模型别名、会话亲和�
 4. 依次处理被动数据、重置信号、到点的主动查询、到期的点火、历史清理、新版本检查，并保存状态。
 5. 计算下一次需要醒来的时间，在这之前等待新的被动数据、管理操作或配置变更。
 
-`usage.handle` 和管理接口不直接执行网络请求：前者只解析响应头并放入队列（队列满时丢弃，丢一个被动样本没有影响），后者把操作交给后台循环并等待结果，最多 3 分钟。唯一的例外是 `check-update`，见下文。
+`usage.handle` 和管理接口不直接执行网络请求：前者只解析响应头并放入队列（队列满时丢弃，丢一个被动样本没有影响），后者把操作交给后台循环并等待结果，最多 3 分钟。`check-update`（见下文）和[读取重置记录](#重置排期和历史记录)例外，这两项在处理请求的 goroutine 中访问外部站点，不经过后台循环。
 
 新版本检查读取 GitHub API 的 `releases/latest`（不含草稿和预发布版本），后台循环开始工作后读一次，之后每 6 小时读一次，失败后 30 分钟重试。页面打开时调用 `check-update` 再读一次，距上次尝试读取（无论成败）不到 1 分钟（`releaseRecheckPeriod`）时不读：未登录的 GitHub API 每个地址每小时只能请求 60 次，GitHub 不响应时也不会让每次打开页面都等到超时。这次读取在处理请求的 goroutine 中进行，不经过后台循环，以免排在查询和点火之后；插件停止时请求随之取消。同一时间只有一个读取（`releaseMu`）：已有读取在进行时，页面的请求直接返回，后台循环不等待并在 30 分钟后重试；距上次成功读取不到 1 分钟时，后台循环也不读。插件停用期间不检查，状态接口保留上一次的结果。请求使用与重置信号相同的出口（环境变量中的代理或直连）。版本号按数字逐段比较；最新版本比当前版本新时，状态接口返回 `latest_version` 和 `release_url`，页面在版本号右边显示更新图标。失败只记 debug 日志，保留上一次的结果。当前版本不是纯数字版本时（开发版本 `dev`、`0.0.0-dev.<commit>` 和预发布版本）不检查；最新 Release 的标签不是纯数字版本时视为没有新版本。
 
-后台循环崩溃时，`run` 先保存 `state.json`（已发送的通知和点火结果记在其中，重启后不重复发送），再释放实例锁，`supervise` 记录日志并在 30 秒后重启，重启的循环重新取得锁。`state.json` 存在但读不出（`store.ErrStateUnreadable`）时，`openStores` 返回错误，这一次运行在保存任何内容之前结束，同样 30 秒后重试，不用空状态覆盖原文件；连续相同的错误只记一个 `error` 事件，每次重试都记日志。`state.json` 无法解析（`store.ErrStateCorrupt`）时，原文件已改名为 `state.json.corrupt-<时间>`，引擎用空状态继续运行，并记录 `error` 事件。重启后从历史中读回的最近 7 天事件替换内存中的事件（`loadRecentEvents`），只有历史中没有的一并保留，按时间排序后取最新的 200 条。插件中任何未恢复的 panic 都会结束整个 CPA 进程，所以每个 goroutine 和每个 RPC 方法都有 `recover`。
+后台循环崩溃时，`run` 先保存 `state.json`（已发送的通知和点火结果记在其中，重启后不重复发送），再释放实例锁，`supervise` 将 `running` 置为 `false`，结束等待派发的命令，记录日志并在 30 秒后重启，重启的循环重新取得锁。等待期间管理操作直接返回尚未就绪，MCP 返回 `state: "starting"`。重启后使用新的命令通道，MCP 等待新一轮查询后才返回数据。`state.json` 存在但读不出（`store.ErrStateUnreadable`）时，`openStores` 返回错误，这一次运行在保存任何内容之前结束，同样 30 秒后重试，不用空状态覆盖原文件；连续相同的错误只记一个 `error` 事件，每次重试都记日志。`state.json` 无法解析（`store.ErrStateCorrupt`）时，原文件已改名为 `state.json.corrupt-<时间>`，引擎用空状态继续运行，并记录 `error` 事件。重启后从历史中读回的最近 7 天事件替换内存中的事件（`loadRecentEvents`），只有历史中没有的一并保留，按时间排序后取最新的 200 条。插件中任何未恢复的 panic 都会结束整个 CPA 进程，所以每个 goroutine 和每个 RPC 方法都有 `recover`。
 
 ### 生命周期
 
@@ -270,7 +275,7 @@ token 来自凭证文件。CPA 在后台刷新 token 并写回文件，插件不
 
 `internal/egress` 让额度请求和 CPA 的模型请求使用同一个出口：
 
-- 凭证有 `proxy_url` 时，用 CPA 的 `sdk/proxyutil` 建立连接，和 CPA 执行器的做法一致；`direct` / `none` 表示直连。无法解析时返回错误，不退回其他出口。这条路径只跟随同一主机的重定向，也不从 HTTPS 跟随到 HTTP（`egress.SameHostRedirect`），以免把凭证相关的请求头带到别处；其他重定向的响应原样返回。
+- 凭证有 `proxy_url` 时，用 CPA 的 `sdk/proxyutil` 建立连接，和 CPA 执行器的做法一致；`direct` / `none` 表示直连。无法解析时返回错误，不退回其他出口。每个 `Egress` 最多缓存 32 个 `http.Transport`，超出时移除最久未用的一个并关闭它的空闲连接。缓存键（`proxyKey`）按 `proxyutil.Parse` 的结果生成：代理协议和主机名中的 ASCII 字母不区分大小写，登录信息、路径、查询和 IPv6 区域标识保留大小写，`direct` 和 `none` 共用一个连接池。这条路径只跟随同一主机的重定向，也不从 HTTPS 跟随到 HTTP（`egress.SameHostRedirect`），以免把凭证相关的请求头带到别处；其他重定向的响应原样返回。
 - 没有 `proxy_url` 时调用 `host.http.do`。CPA 依次使用全局 `proxy-url`、环境变量代理、直连。`host.http.do` 本身没有超时，插件先用 `host.http.operation_open` 打开一个操作，超时后用 `host.http.cancel` 取消。重定向由 CPA 的 HTTP 客户端按 Go 的默认规则跟随，包括跨主机的重定向；Go 只在跨主机时去掉 `Authorization` 和 Cookie，其他请求头（如 `Chatgpt-Account-Id`）会保留，插件无法限制。
 
 CPA 的 `/api-call`（管理中心额度页使用）会忽略环境变量代理，而模型请求不会。插件按模型请求的规则选择出口。
@@ -324,7 +329,7 @@ Antigravity、Kimi 和 Grok 的响应头里没有额度。
 
 **每个目标重新取**：一轮点火开始时列出目标，点每个目标前再按它当前的额度组取一次（`liveTarget`），因为确认前一个目标期间可能已经应用了这个目标的新读数，例如 7 天窗口用完。
 
-自动点火、引擎的唤醒时间（`nextDue`）、状态接口的 `next_due`、页面点火表的“下次点火”和 MCP 的 `next_ignition` 都用同一个计算结果（`Engine.dueAt`）。手动点火不按时刻表。
+自动点火、引擎的唤醒时间（`nextDue`）、状态接口的 `next_due`、页面点火表的“下次点火”和 MCP 的 `next_ignition` 都按 `Schedule.Plan` 计算。主循环通过 `Engine.dueAt` 记录计划，`refreshTargets` 发布调度状态的副本。`Status` 在同一把锁下取得窗口、凭证暂停状态和调度副本，`targetViewsLocked` 按这份窗口重新计算阻塞原因和下次时间，不修改计划。手动点火不按时刻表。
 
 额度组是否为点火目标由 `ignitionTarget` 判断：有 5 小时窗口，服务开启监控（`monitor`）和点火（`ignite`），额度组被选中（`groupIgnitable`）。有额度组勾选项的服务（`providers.Ignition.Groups`，目前只有 Antigravity）按配置中的 `groups` 选择：空数组表示一个都不选，字段省略或为 `null` 时使用 `DefaultGroups`；页面取消最后一个勾选时保存 `[]`。其他服务的 `groups` 为空时选择全部额度组。
 
@@ -373,7 +378,7 @@ Reply with only OK. Do not think, do not use tools, do not do anything else.
 
 独立 watchdog 从首次输出的单调时钟时间起计时 2 秒（`ignitionOutputWindow`），到期调用 `host.model.stream_close`。这个回调取消 CPA 的上游 HTTP context，因此下一次 `stream_read` 阻塞时仍可关闭。自然终止、读取或解析错误、调用 context 取消及插件停止时同样释放流。读路径和 watchdog 通过互斥锁争取单一终止所有权，只有仍活动的流能被 watchdog 截断；已确定的完成或错误不会被迟到的 deadline、取消或 watchdog panic 覆盖。deadline 分支发现取消或停止已就绪时按取消处理。`sync.Once` 保证只关闭一次，调用返回前等待 watchdog 退出；关闭错误或 panic 记为 `close_error`，同时保留已确定的执行错误。主动 2 秒断流记为 `output_timeout`，不触发候选模型 fallback，随后仍走额度窗口确认。Claude/Responses 终止事件前的 EOF 作为异常处理；Chat 收到 `finish_reason` 后继续读取可能独立返回的 usage，随后 EOF 才视为正常终止。
 
-流打开后的宿主 `chunk.Error`、协议 `error` 和 `response.failed` 统一转为 `host.Error`，交给 `ignite.Classify`、`ignite.ModelRejected` 和既有失败保护处理。只保留白名单内的 HTTP 状态码和协议 `code`/`type`；宿主字符串只解析 JSON 错误对象或开头的 `HTTP NNN` / `status NNN`，不从自由文本 message 中猜测分类。已知协议标识可补足状态码，例如 `rate_limit_exceeded` / `rate_limit_error` / `usage_limit_reached` 对应 429、`authentication_error` 对应 401、`model_not_found` 对应 404；显式状态码优先。流内明确的认证失败（`authentication_error` 或状态码 401）会丢弃 `auth_unavailable` 标识，避免被既有分类器误认为 CPA 本地冷却；未带认证失败信息的本地冷却及非流式路径沿用原有分类。账号停用另按固定白名单保留：`code`、`type`、`status`、`reason` 和 Google `details[].reason` 中的停用代码（`failure.SuspendedCode`，如 `TOS_VIOLATION`、`account_deactivated`）写进 `host.Error.Code`；message 含 `failure.SuspendedPhrase` 中的说法时，只在 `Message` 后附上这条固定说法；`details[].metadata.appeal_url` 只保留 `https://forms.gle/…` 和 `https://support.google.com/…` 形式的地址，放在 `host.Error.AppealURL`。没有显式状态码的停用按 403 处理，不按 `invalid_request_error` 补成 400，以免被当成模型被拒。宿主字符串为 `HTTP NNN: {...}` 时，同时解析后面的 JSON。未知标识、原始 message 和原始错误载荷均丢弃。流内 401/403/429 不换模型，按下文“失败分类和保护”处理；400/404 沿用每次点火至多一次的模型 fallback。
+流打开后的宿主 `chunk.Error`、协议 `error` 和 `response.failed` 统一转为 `host.Error`，交给 `ignite.Classify`、`ignite.ModelRejected` 和既有失败保护处理。只保留白名单内的 HTTP 状态码和协议 `code`/`type`；宿主字符串只解析 JSON 错误对象或开头的 `HTTP NNN` / `status NNN`，不从自由文本 message 中猜测分类。已知协议标识可补足状态码，例如 `rate_limit_exceeded` / `rate_limit_error` / `usage_limit_reached` 对应 429、`authentication_error` 对应 401、`model_not_found` 对应 404；显式状态码优先。流内明确的认证失败（`authentication_error` 或状态码 401）会丢弃 `auth_unavailable` 标识，避免被既有分类器误认为 CPA 本地冷却；未带认证失败信息的本地冷却及非流式路径沿用原有分类。账号停用另按固定白名单保留：`code`、`type`、`status`、`reason` 和 Google `details[].reason` 中的停用代码（`failure.SuspendedCode`，如 `TOS_VIOLATION`、`account_deactivated`）写进 `host.Error.Code`；message 含 `failure.SuspendedPhrase` 中的说法时，只在 `Message` 后附上这条固定说法；`details[].metadata.appeal_url` 只保留 `https://forms.gle/…` 和 `https://support.google.com/…` 形式的地址，放在 `host.Error.AppealURL`。没有显式状态码的停用按 403 处理，不按 `invalid_request_error` 补成 400，以免被当成模型被拒。宿主字符串为 `HTTP NNN: {...}` 时，同时解析后面的 JSON。未知标识、原始 message 和原始错误载荷均丢弃。流内 400/404 和明确提示模型被禁用的 403 最多换一次候选。`failure.ModelDisabledPhrase` 只保留固定说法 `disabled in this account`，附在 `Message` 后；没有明确的状态码，且 `code` 和 `type` 都缺失或只是 `api_error` 这类通用取值时，按 403 处理。401、其他 403 和 429 不换模型，按下文“失败分类和保护”处理。
 
 **启动限制及 TODO**：CPA SDK v8.0.4（检查至 v8.0.60 仍相同）没有公开的模型启动取消接口。`internal/pluginhost/host_model_stream_callbacks.go` 使用 `context.WithoutCancel`，`sdk/api/handlers/model_execution.go` 同步等待首个 raw chunk 后才返回流，`internal/pluginhost/model_stream_bridge.go` 随后登记 `stream_id`。raw chunk 可能只是生命周期事件，不等于首次输出。插件在 ID 返回前无法调用 close，沿用 CPA 自身的等待行为，停止也可能等到这一步结束；ID 返回后若已停止，立即关闭。`request_timeout_seconds` 的默认 20 秒只用于其他 HTTP 请求，不保护模型启动或首输出等待。后续需在 CPA 提供公开的启动操作取消句柄后，再实现启动等待超时和停止期间取消；不通过单独 goroutine 超时返回留下仍在运行的上游请求，也不为此升级到仍无该接口的 SDK。
 
@@ -398,9 +403,11 @@ CPA 没有按凭证列出模型的宿主回调，插件用 `models_api_key` 读�
 
 “由新到旧”比较模型名中的数字段，新版本无需改代码。每次点火都从最新的候选开始。新模型发布后，旧模型通常还会在列表里保留很久，所以候选顺序不参考上次成功的模型。配置了 `model` 或 `models` 时只用指定模型，且它必须在列表中。
 
+Antigravity 的指定模型和上次成功的模型还要通过 `providers.CheckGroup`，读不到模型列表时也一样：模型名含 `claude` 或 `gpt` 的归 Claude / GPT 组，其余含 `gemini` 的归 Gemini 组，忽略大小写。先看 `claude`，因为 CPA 有 `gemini-claude-…` 这样的模型名。指定模型属于另一个额度组时不发请求，按没有可用模型处理。CPA 可以给模型起任意别名，名称看不出系列的指定模型照常使用，但不会成为自动候选。
+
 候选模型被锁定的凭证拒绝时，CPA 在本地返回 `auth_not_found`（凭证不支持该模型）或 `unknown provider for model`（没有凭证支持），不会请求上游；插件换下一个候选，最多 6 个。全部被拒绝时按高风险错误处理。模型列表暂时读不到时，使用指定模型或上次成功的模型。
 
-CPA 的模型列表来自它内置并定期更新的模型表，同一服务的凭证都列出相同的模型，所以列表里的新模型不一定能被每个账号调用。上游以 HTTP 400 或 404 拒绝某个候选时（`ignite.ModelRejected`；`failure.Diagnose` 判为账号停用的错误除外，停用的账号拒绝所有模型），插件在这次点火中换下一个候选，每次点火只换一次；再次被拒说明问题在请求或账号，按高风险错误处理，错误文字带上第一个被拒的模型和状态码；其余候选都被 CPA 本地拒绝时，带上被拒的完整错误。401、403 和 429 与模型无关，不换模型。
+CPA 的模型列表来自它内置并定期更新的模型表，同一服务的凭证都列出相同的模型，所以列表里的新模型不一定能被每个账号调用。上游以 HTTP 400 或 404 拒绝某个候选时（`ignite.ModelRejected`；`failure.Diagnose` 判为账号停用的错误除外，停用的账号拒绝所有模型），插件在这次点火中换下一个候选，每次点火只换一次；再次被拒说明问题在请求或账号，按高风险错误处理，错误文字带上第一个被拒的模型和状态码；其余候选都被 CPA 本地拒绝时，带上被拒的完整错误。403 只有在含 `disabled in this account`、又没有账号停用或凭证失效证据时才按模型被拒处理。401、其他 403 和 429 不换模型。
 
 换到的候选成功时，被拒的模型确实与这个额度组的账号有关：`engine.noteRefused` 在内存中记下额度组和模型，并记录 `model_refused` 事件；之后 24 小时（`refusedFor`）内，这个额度组的自动选择跳过该模型（`engine.skipRefused`），到期后再试一次。反复请求账号没有权限的模型可能增加账号风险，而新模型可能分批开放，所以按天重试。记录不写入 `state.json`，插件重启后清空。指定模型不受影响。
 
@@ -425,7 +432,7 @@ CPA 的模型列表来自它内置并定期更新的模型表，同一服务的�
 | 类别 | 条件 | 处理 |
 | --- | --- | --- |
 | 换模型 | `auth_not_found`、`unknown provider for model` | 换下一个候选 |
-| 上游拒绝模型 | 高风险错误中的 HTTP 400/404（`ignite.ModelRejected`） | 每次点火换一次候选，之后按高风险处理 |
+| 上游拒绝模型 | 高风险错误中的 HTTP 400/404 或明确提示模型被禁用的 403（`ignite.ModelRejected`） | 每次点火换一次候选，之后按高风险处理 |
 | 凭证失效、账号停用 | `failure.Diagnose` 给出 `auth` 或 `suspended`，见下文“凭证问题”。模型列表读取失败、又没有可试的模型时（`errModelList`）是 Lamplighter 与 CPA 之间的问题，即使是 401 也不算账号的凭证问题或限流 | 暂停到凭证变化或手动点火成功 |
 | 高风险 | `ErrNotConfirmed`、`ErrNoModel`，HTTP 400/401/403/404/409/422/429；没有状态码的错误中出现 `not found`、`unsupported` 等说法 | 立即暂停到下一个点火时刻；429 发送限流通知 |
 | 临时 | CPA 本地冷却（`are cooling down`）、`auth_unavailable`，其他状态码（如 5xx，不看正文中的说法），其他错误 | 按 `failure_retry_seconds × multiplier^(n-1)` 重试，最晚到下一个点火时刻；连续失败达到 `max_transient_failures` 次起暂停到下一个点火时刻 |
@@ -444,19 +451,19 @@ CPA 本地冷却带有 `reset_seconds` 且不超过 10 分钟时（`ignite.Coold
 
 | 类别 | 判断依据 |
 | --- | --- |
-| `suspended` 账号停用 | 错误代码为 `TOS_VIOLATION`、`account_deactivated` 等停用代码；或状态码为 400/401/403，且 message 说账号或组织被停用（“violation of Terms of Service”“account has been disabled”等，见 `suspendedPhrases`）。单纯的 403 不算：缺少权限（`PERMISSION_DENIED`）和项目未启用 API（`SERVICE_DISABLED`）也返回 403 |
+| `suspended` 账号停用 | 错误代码为 `TOS_VIOLATION`、`account_deactivated` 等停用代码；或状态码为 400/401/403，且 message 说账号或组织被停用（“violation of Terms of Service”“account has been disabled”等，见 `suspendedPhrases`）。只有 `disabled in this account` 不足以判断账号停用。单纯的 403 不算：缺少权限（`PERMISSION_DENIED`）和项目未启用 API（`SERVICE_DISABLED`）也返回 403 |
 | `auth` 凭证失效 | 状态码 401、`quota.ErrUnauthorized`，或 `invalid_grant`、`authentication_error` 等代码 |
 | `rate_limited` 限流 | 状态码 429 或 `RESOURCE_EXHAUSTED`；CPA 本地冷却（`model_cooldown`、`are cooling down`、`auth_unavailable`）除外，它们由 `ignite.CooldownWait` 和 `ignite.Classify` 处理 |
 
 账号的凭证问题记在 `state.json` 的 `credentials`（按 `auth_index`，`store.CredentialState`），代码在 `internal/engine/credential.go`：
 
 - **点火发现**：自动点火在发出请求前读一次凭证指纹。读不到时，这次失败的指纹记为未知，不在失败后补读：请求在途时用户可能已经换了凭证，补读到的是没用过的新凭证。遇到 `auth` 或 `suspended` 时，`ignite.RecordCredentialFailure` 记下失败但不设重试时间，记录不带 `until`、带 `reason` 的 `ignite_paused` 事件，账号进入问题状态。之后定时点火和下次点火时间的计算跳过这个账号的所有额度组（`credentialBlocked`），状态页不显示下次点火时间，也不再每天重试。手动点火不受影响。
-- **查询发现**：额度查询遇到 `suspended` 时立即进入问题状态。遇到 `auth` 时先计数（`query_reason`、`query_since`、`query_count`），连续至少 3 次、持续至少 30 分钟（`queryProblemCount`、`queryProblemAge`）才进入：access token 过期且 CPA 还没刷新时也返回 401，CPA 每 15 分钟刷新一次凭证，持续两个刷新周期以上的 401 不是过期。其他结果清零计数。凭证在记下问题之后变了（`changed`）时清零计数，新凭证重新满足 3 次和 30 分钟后才重新暂停点火，不再通知。
+- **查询发现**：额度查询遇到 `suspended` 时立即进入问题状态。遇到 `auth` 时先计数（`query_fingerprint`、`query_reason`、`query_since`、`query_count`），连续至少 3 次、持续至少 30 分钟（`queryProblemCount`、`queryProblemAge`）才进入：access token 过期且 CPA 还没刷新时也返回 401，CPA 每 15 分钟刷新一次凭证，持续两个刷新周期以上的 401 不是过期。其他结果清零计数。`query_fingerprint` 记录连续失败所用的凭证指纹，与发现问题时的 `fingerprint` 分开；凭证变了就清零计数，确认期间再次更换也一样，每个新凭证都要重新满足 3 次和 30 分钟。已处于同一类问题时，确认后只重新暂停点火，不再通知。
 - **通知**：进入问题状态时记录 `credential_invalid` 事件，并发送一次通知：`auth` 为“🔑 … 凭证失效”，`suspended` 为“⛔ … 账号已停用”（有申诉链接时附上，同时作为 Bark 的跳转链接）。同一账号已处于同一类问题时，点火和查询再发现都只更新指纹，不再记事件或通知；点火发现或以同一原因再次确认过的问题（例如查询发现、换凭证后点火又失败）记为点火确认（`ignited`），只有点火成功才能结束。之后查询发现另一种原因（例如停用后查询又连续 401 满 30 分钟）时，事件和通知按新原因和来源照常发出，点火确认继续保留；只有凭证指纹变化后，新原因的问题才不带点火确认；状态在 `state.json` 中，插件重启后也不重复。发送失败时随之后每轮查询重试，每轮最多发一次：查询发现问题的那一轮已经发过，轮末的 `flushCredentialNotices` 跳过本轮发过或试过的通知（`credNoticeTried`）；1 小时（`credentialNoticeAge`）后放弃；没有推送渠道时不发送，这个问题也就不发恢复通知。
-- **凭证变化**：进入问题状态时记下凭证指纹（`providers.Fingerprint`：refresh token 的 SHA-256 前 8 字节，没有 refresh token 时用 API key，再没有时用 access token）。每次主动查询读凭证文件时比较指纹，不同则标记 `changed`，点火按日程恢复；再次失败且原因相同时记下新指纹、重新暂停，不再通知。进入问题状态时读不到凭证文件，指纹记为空；之后第一次读到非空指纹也标记 `changed`，点火再试一次，失败后记下这次的指纹。这样不会因为没有指纹可比而永远暂停，重启后同样适用，代价是可能多一次点火尝试。CPA 会自己改写凭证文件：每次刷新 token 都替换 access token，上游返回 TOS_VIOLATION 后还会写入 `tos_appeal_url`，所以不能用修改时间或整个文件判断重新登录。2026-11-17 在 Antigravity 凭证上实测，access token 每次刷新都变，refresh token 不变。每次刷新都换 refresh token 的服务，只有刷新成功时指纹才变，代价是每次刷新后多一次点火尝试。
-- **恢复**：点火成功（含手动点火）结束任何凭证问题；额度查询成功只结束没有点火确认的问题。2026-11-16 Antigravity 账号因 TOS_VIOLATION 点火被拒后，额度查询仍然成功，查询成功不能说明停用已解除。结束时记录 `credential_restored` 事件；问题通知已送达时发送“✅ … 凭证已恢复”。
+- **凭证变化**：进入问题状态时记下凭证指纹（`providers.Fingerprint`：refresh token 的 SHA-256 前 8 字节，没有 refresh token 时用 API key，再没有时用 access token）。每次主动查询读凭证文件时比较指纹，不同则标记 `changed`，点火按日程恢复；换回出问题时的凭证则撤销标记，重新暂停；再次失败且原因相同时记下新指纹、重新暂停，不再通知。进入问题状态时读不到凭证文件，指纹记为空；之后第一次读到非空指纹也标记 `changed`，点火再试一次，失败后记下这次的指纹。这样不会因为没有指纹可比而永远暂停，重启后同样适用，代价是可能多一次点火尝试。CPA 会自己改写凭证文件：每次刷新 token 都替换 access token，上游返回 TOS_VIOLATION 后还会写入 `tos_appeal_url`，所以不能用修改时间或整个文件判断重新登录。2026-11-17 在 Antigravity 凭证上实测，access token 每次刷新都变，refresh token 不变。每次刷新都换 refresh token 的服务，只有刷新成功时指纹才变，代价是每次刷新后多一次点火尝试。
+- **恢复**：点火成功（含手动点火）结束任何凭证问题；额度查询成功只结束没有点火确认的问题。2026-11-16 Antigravity 账号因 TOS_VIOLATION 点火被拒后，额度查询仍然成功，查询成功不能说明停用已解除。结束时记录 `credential_restored` 事件；问题通知已送达时发送“✅ … 凭证已恢复”。Antigravity 账号解封后，插件不会定期点火试探。停用标记阻止自动点火时，额度卡片、点火表和 `list_quotas` 的 `suspension_note` 提示用户手动点火，成功后清除标记。凭证更换后，页面恢复显示实际点火状态；首次点火成功前，MCP 仍返回 `account_suspended: true`，`suspension_note` 说明该标记不再阻止按日程点火。页面的“立即点火”位于自动点火表，需要先启用点火并选中对应额度组。
 
-状态接口的账号带 `credential_problem`（`auth` 或 `suspended`），是 `state.json` 的副本，由 `engine.mu` 保护。凭证事件和它们的通知带同一个额度组 key（存在 `credentials` 的 `group` 中）：点火发现时是点火的额度组，其余是账号按显示顺序的第一个额度组（`accountGroup`），页面据此把推送挂到事件上。账号还没有额度组时两边都为空，页面改按标签匹配。凭证事件另外记下账号的 auth index（`Event.Account`，历史记录的 `a`），只供 MCP 找到账号，见“MCP”。
+状态接口的账号带 `credential_problem`（`auth` 或 `suspended`），问题仍阻止自动点火时还带 `credential_blocked: true`。这两项取自 `state.json` 的内存副本，由 `engine.mu` 保护。凭证事件和它们的通知带同一个额度组 key（存在 `credentials` 的 `group` 中）：点火发现时是点火的额度组，其余是账号按显示顺序的第一个额度组（`accountGroup`），页面据此把推送挂到事件上。账号还没有额度组时两边都为空，页面改按标签匹配。凭证事件另外记下账号的 auth index（`Event.Account`，历史记录的 `a`），只供 MCP 找到账号，见“MCP”。
 
 ## 通知
 
@@ -472,7 +479,7 @@ CPA 本地冷却带有 `reset_seconds` 且不超过 10 分钟时（`ignite.Coold
 - 窗口基线的 `lowest` 记录本周期的最低剩余，每次读数都更新，周期切换时清空，切换时的读数算作新周期的第一个读数。回跳和过期的读数不更新（见上两条）；与上一周期最后的读数一样，读数报告的重置时间已过时也不更新（`lowerTo`），否则重置后仍带旧重置时间的新周期读数会算进上一周期。还没有可计入的读数时 `lowest` 写为 `null`。检测到切换时记下待发送的恢复（`pending_recovery`），连同上一周期最后的读数（`previous`）和最低剩余（`lowest`）。上一周期的读数取重置时间之前的最后一次读数（`cycle_reset`、`cycle_remaining`、`cycle_seen`），因为有的服务在重置后一段时间内仍返回旧的重置时间和新周期的数值。这个读数距离重置超过 15 分钟时不报告，用完的窗口到重置前都是 0，读数不会过期。上一周期重置前仍是 100% 时不推送：插件停止超过一个窗口后，Codex 未使用窗口顺延的重置时间看起来也已过期。`after_critical` 模式只发送最低剩余不高于 `max(critical_threshold, 0.01)` 的周期，与重置前提醒的 `has_remaining` 用同一个界限，`critical_threshold` 为 0 时只发送用完的周期。这个判断在每次发送时用当时的配置进行：周期中途修改阈值时，整个周期按新阈值判断；推送失败后修改阈值，下一次检查按新阈值决定是否发送。配置中的 `after_exhausted` 按 `after_critical` 读取（`config.recoveryMode`）。0.8.8 及更早的版本写入的窗口基线和待发送的恢复没有 `lowest` 键，只记录了周期是否用完（`exhausted`）：读取时，`exhausted` 为真的记为最低剩余 0%。其他窗口基线以本周期重置之前的最后一次读数作为最低剩余，同一周期内额度很少回升（`WindowState.legacyLowest`）：`last_seen` 早于 `reset` 时用 `remaining`；否则最后一次读数可能是重置后带旧重置时间的新周期读数，改用 `cycle_remaining`，前提是 `cycle_reset` 与 `reset` 属于同一周期（相差不超过 10 秒，与 `notify.SameResetCycle` 相同），不是时为 `null`。其他待发送的恢复以上一周期最后的读数（`previous`）作为最低剩余，没有时为 `null`，在 `after_critical` 模式下不发送。待发送的恢复的 `lowest` 同样在未知时写为 `null`，读取时只有缺少这个键才按旧版本处理。推送失败时下一次检查重试，1 小时后放弃。恢复与额度下降分别推送。
 - `engine.probes` 为每个带重置时间的窗口（不论通知设置，不监控的服务除外）在重置前和重置后 30 秒（`probeOffset`）各主动查询一次对应账号，每个账号每个时间点只查一次，相差不超过 10 秒的时间点视为同一个；这个时间点之后已有读数时跳过。重置后的查询只在重置后 10 分钟内（`probeLate`）进行，插件刚启动时页面上残留的旧重置时间等下一轮查询。`probes` 只计算，不做标记，主循环用它计算唤醒时间；只有 `runProbes` 在查询时记录。
 - 重置前提醒：提前时间按窗口类别取 `reset_reminder_hours`（默认 5 小时类 `[1]`、7 天类 `[24]`）。解析配置时把每个值收进范围（5 小时类 0.5～4.5，7 天类 1～167），去重后从大到小排序，最多保留最大的 3 个；空数组使用默认值。窗口状态的 `reset_notices` 记录已发的提醒，键是提前小时数的文本（如 `"24"`、`"10"`、`"0.5"`），值是提醒时那个周期的重置时间；每个提前时间只有一条，到点提醒时覆盖这个键的值，其他键不动，也不清理。每次处理窗口时，找出已经越过（距重置不超过提前时间）、并且本周期还没有提醒过的提前时间；有这样的提前时间时只推送一条提醒，并把它们全部记为本周期已提醒。插件停止了一段时间，或者新加的提前时间已经过去时，一次会越过多个提前时间，逐个推送会连发几条内容相同的提醒。删掉提前时间不会引起重发。`has_remaining` 模式在每次提醒时判断剩余是否高于 `critical_threshold`。提醒在越过提前时间之后的第一次检查时发出，通常最多晚一个查询间隔；第一次看到窗口的那次检查不发提醒，所以这时会更晚。第一次看到的窗口按下面“第一次看到某个窗口”一条只记录基线，不发重置前提醒；下一次读数已在重置之后时，这个周期不提醒。
-- 判断某个提前时间本周期是否已提醒过时，`reset_notices` 中的重置时间与当前重置时间相差不超过 2 分钟（`reminderResetTolerance`）即视为同一周期，因为同一窗口的不同来源对重置时间的取整可能不同。`state.json` 中旧的 `reset_notice_1h_for`、`reset_notice_1d_for` 在读取时分别迁移为 `reset_notices` 的键 `"1"` 和 `"24"`，已发的提醒不会重发。其他判断中，两个重置时间相差不超过 10 秒视为同一周期。
+- 判断周期是否结束（`cycleEnded`）、是否恢复已通知等级（`renewed`）及某个提前时间是否已提醒过时，重置时间相差不超过 2 分钟（`alertResetTolerance`）即视为同一周期，因为同一窗口的不同来源对重置时间的取整可能不同，例如 19:59:59 与 19:59:00。`state.json` 中旧的 `reset_notice_1h_for`、`reset_notice_1d_for` 在读取时分别迁移为 `reset_notices` 的键 `"1"` 和 `"24"`，已发的提醒不会重发。除上述三处判断外，两个重置时间相差不超过 10 秒视为同一周期。
 - 第一次看到某个窗口只记录基线，不推送。
 - `hidden_groups` 中的额度组（`config.Config.GroupHidden`）不推送额度下降、恢复和重置前提醒：比较和基线照常进行，下降和恢复在发送处（`deliver`）直接算作已送达，隐藏期间到期的重置前提醒记入 `reset_notices`，所以重新显示后不补发。提醒按时间到期，隐藏期间没有读数时不会被记下，因此 `engine.Configure` 记下额度组每次被隐藏和重新显示的时刻（`noteHiddenLocked`），下一次读数时用 `hiddenStretch` 找出隐藏的时段，以 `notify.Group.HiddenSince`、`Shown` 传入。隐藏之前已到期、还没发出的提醒，在重新显示后的第一次读数时照常发出。这些时刻只在内存中，重新显示之后、下一次读数之前重启时，隐藏期间到期的提醒可能补发一次。`reset`、`exhausted` 事件和历史样本照常记录；套餐变化、凭证问题和点火暂停的通知不受影响。
 - 推送失败（所有渠道都失败）时不更新已通知等级，下一次检查会重试。
@@ -487,7 +494,9 @@ Bark 请求为 `GET {bark_url}/{标题}/{正文}?group&level&icon&url`，标题�
 
 每条消息按位置转义占位符：地址中用与 Bark 相同的百分号编码，请求体按 `Content-Type` 做 JSON 字符串转义或表单编码，其他类型原样填入，请求头中把换行换成空格。没有写 `Content-Type` 时，把占位符换成一个单词后是合法 JSON 的请求体按 JSON 发送，其余按纯文本发送，所以 `[Lamplighter] {{text}}` 这样的文本不会被当成 JSON；请求体为空时发送内置 JSON（`source` 加上全部占位符，字段顺序固定）。`{{priority}}` 由 Bark 的级别换算：`timeSensitive` 为 `high`，其余为 `normal`；`{{kind}}` 取自 `Message.Kind`。
 
-Bark 和 webhook 只跟随同一主机的重定向，重定向到另一个主机或从 HTTPS 重定向到 HTTP 时推送失败（`egress.SameHostRedirect`）：自定义请求头和地址中的密钥会带到重定向的目标。webhook 响应最多读 64 KB。非 2xx 视为失败；设置了 `success_json` 时，响应还必须是 JSON 对象（`null` 不算），并且其中每个指定的顶层字段都存在且等于期望值。期望值先经过一次 JSON 编码和解码再比较，所以 YAML 中的整数 `0` 与响应中的 `0.0` 相等。错误和测试结果中的响应文字会去掉 `*url.Error` 带的请求地址，并把地址、地址中的用户名（3 个字符以上）和密码、较长的路径段和查询参数值、请求头的值，以及 JSON 请求体中较长的字符串（例如 ntfy 的 topic）替换为 `[redacted]`，因为这些位置常带有 token。
+Bark 和 webhook 只跟随同一主机的重定向，重定向到另一个主机或从 HTTPS 重定向到 HTTP 时推送失败（`egress.SameHostRedirect`）：自定义请求头和地址中的密钥会带到重定向的目标。webhook 响应最多读 64 KB。非 2xx 视为失败；设置了 `success_json` 时，响应还必须是 JSON 对象（`null` 不算），并且其中每个指定的顶层字段都存在且等于期望值。期望值先经过一次 JSON 编码和解码再比较，所以 YAML 中的整数 `0` 与响应中的 `0.0` 相等。
+
+Bark 错误只显示 HTTP 状态或返回的 `code` 和可识别的固定原因（`barkReason`），不引用响应正文，因为服务端会在其中写出 device key。自定义 webhook 请求体为表单、纯文本或其他非 JSON 对象、非 JSON 数组的内容，或未按 JSON 类型发送时（`Webhook.opaqueBody`），错误和测试结果不展示响应正文，仍按 `success_json` 判断成功与否。其余 webhook 响应在截取前先脱敏：地址、地址中的用户名（3 个字符以上）和密码、较长的路径段和查询参数值、请求头的值，以及 JSON 请求体中较长的字符串和数字（例如 ntfy 的 topic），连同它们的 URL 编码和 JSON 转义形式，按 `Webhook.secrets` 替换为 `[redacted]`，再交给 `redact.Text`。请求失败时，`requestError` 去掉 `*url.Error` 中的地址和 `net/http` 引用的响应片段。
 
 通知文字在 `internal/notify/text.go` 中，中文和英文各一列，按 `state.json` 的 `language` 选择。语言由管理页面上报：推送时没有打开的页面，所以使用最近一次上报的语言，没有上报过时使用中文。窗口名在通知中始终写作 `5h`、`7d`。日期时间都由 `notify.FormatTime` 按配置的时区和通知语言写成“月/日 星期 时:分”，如 `11/23 周一 03:00`、`11/23 Mon 03:00`，与页面一致。重置信号的跳转链接按语言指向中文版或英文版的历史页面。
 
@@ -499,6 +508,15 @@ Bark 和 webhook 只跟随同一主机的重定向，重定向到另一个主机
 
 排期时间取 `scheduleWindow`，没有时取 `effectiveAt`，按插件时区显示：起止相同时显示时刻，`scheduleConstraint = deadline` 时显示“终点 前”，其余（日期级排期）显示“起点～终点”。日期级窗口覆盖来源时区的一整天，起点通常早于公布时间，只显示起点会被误读为已经过去的时刻。
 
+## 重置排期和历史记录
+
+额度页的“重置”卡片使用两个站点的 `kind=all` 分页接口，不从通知事件推断重置。它与后台转发共用站点地址、排期窗口和范围的解析规则，查询、缓存和去重独立，两个转发开关都关闭时照常查询。页面查询不写入 `state.json`，不触发推送、额度刷新或点火。事件列表仍记录转发结果。
+
+- **读取**：额度视图可见时，页面按来源分别请求第一页。请求走管理接口，需要 CPA 管理密钥，出口与后台转发和新版本检查相同（环境变量中的代理或直连）。`engine.ResetPage` 在各站点内串行读取，按页在内存中缓存 5 分钟，多个设备共享。请求使用插件的 User-Agent，不附带账号信息。CPA 不会把浏览器断开告诉插件，所以读取只在超过 `request_timeout_seconds` 或插件停止时中止；插件在 CPA 配置中停用时不读取。两个站点各自限制同一出口 IP 在连续 1 小时内查询 60 次，插件每个实例的页面查询为每站每小时最多 36 次（`resetPageBudget`），给转发和其他客户端留出余量。读取失败后至少等 30 秒，站点要求更久时按 `Retry-After` 等待。页面标出失败的来源，保留已显示的记录，5 分钟后自动重试，也可以点“重试”。
+- **分页**：上游把未过期的排期放在最前面，已兑现的排期只返回完成记录。页面置顶待重置排期，历史按时间倒序显示 5 条，每次“显示更多”增加 10 条。每个来源读到足够的历史条数或没有下一页为止。页面轮询状态时按缓存剩余时间检查第一页；首页数据变化可能引起后续页移动，服务端会清除该来源的后续页缓存，页面按已展开的条数重读，读够后再整体替换该来源的多页记录。站点不提供跨页快照，历史以站点仍公开的记录为准。
+- **合并**：在同一站点内，按 `signalId` 去重并保留较高的 `signalVersion`，没有 `signalId` 时使用 `RecordKey`。再按转发使用的 `eventKey` 合并同一排期，保留最新公告。`total` 是上游记录条数，不是合并后的重置次数。
+- **时间和来源**：`pending` 排期按窗口开始时间排序，窗口结束仍未确认时显示“已过期未确认”。只有完成记录或明确的 `fulfilled` 才算完成。没有完成时间或生效时间时，标明所示时间是发布时间。重置范围由 `notify.resetScope` 返回中英两种文字，时间由页面按显示时区换算。原帖按纯文本展示，链接由插件根据站点、时间和帖子编号生成，不使用上游提供的网址。
+
 ## 错误文本的脱敏
 
 错误文字可能带上账号邮箱、凭证字段或 URL 参数，来源包括上游的错误正文、CPA 的宿主错误和凭证文件的读取错误。这些文字在离开插件或写入磁盘的出口统一经 `internal/redact` 的 `redact.Text` 处理，不按来源逐条处理。
@@ -507,8 +525,8 @@ Bark 和 webhook 只跟随同一主机的重定向，重定向到另一个主机
 
 - 带协议的网址（`scheme://…`）保留协议、主机和路径，去掉用户信息、查询参数和片段。
 - 邮箱（`@` 之后的域名带点）只留用户名的最后两个字符，如 `***rk`，引号去掉，不显示域名和用户名长度（`redact.Email`，MCP 的账号标识用同一写法）。`claude-sonnet-4@20250514` 这类 `@` 后没有点的模型名不算邮箱。
-- `Bearer`、`Basic` 之后的凭证，`eyJ` 开头的 JWT，名为 `access_token`、`refresh_token`、`id_token`、`client_secret`、`api_key`（`api-key`、`apikey`）、`private_key`、`password`、`secret`、`token` 的字段的值，以及 32 个字符以上的连续 base64url 或十六进制字符，换成 `…`。字段的值带引号时（包括 JSON 正文被引在字符串中时转义的 `\"`，以及其中的反斜杠转义）整个字符串换成 `…`，引号保留；双引号字段名之后不带引号的值（如数字）换成带同样引号的 `"…"`，`null`、`true`、`false` 不变；值是对象或数组时不处理这个字段，交给其中各字段的规则。字段名不在引号中、之后的“带引号的值”只有 JSON 分隔符（空白、`,`、`:`、括号）且紧接着另一段文字时，如 `"invalid token:","code"`，字段名在一个字符串的末尾，这个引号是该字符串的结束引号，这一处不处理。
-- 其余文字不变，包括换行和 JSON 的引号，所以脱敏后的 JSON 错误正文仍能解析；处理过的文字再处理一次结果不变。
+- `Bearer`、`Basic` 之后的凭证，`eyJ` 开头的 JWT，名为 `access_token`、`refresh_token`、`id_token`、`client_secret`、`api_key`（`api-key`、`apikey`）、`private_key`、`password`、`secret`、`token` 的字段的值，以及 32 个字符以上的连续 base64url 或十六进制字符，换成 `…`。字段的值带引号时（包括 JSON 正文被引在字符串中时转义的 `\"`，以及其中的反斜杠转义）整个字符串换成 `…`，引号保留；双引号字段名之后不带引号的值（如数字）换成带同样引号的 `"…"`，`null`、`true`、`false` 不变；值是对象或数组时不处理这个字段，交给其中各字段的规则。截断的带引号值尽量遮到下一个未转义的双引号或行尾。
+- `jsonTexts` 对完整的 JSON 对象、数组和字符串按字符串边界脱敏，所以字符串末尾的 `invalid token:` 不会把下一项当作凭证值，脱敏后仍能解析。嵌入其他文字的对象和数组最多尝试识别 32 次（`maxJSONTexts`）。其余文字和无法解析的片段按普通文本处理，畸形片段重复脱敏时结果可能变化。
 
 出口：
 
@@ -531,13 +549,15 @@ Bark 和 webhook 只跟随同一主机的重定向，重定向到另一个主机
 
 | 文件 | 内容 |
 | --- | --- |
-| `state.json` | `groups`：每个窗口的通知基线和最近一次成功主动查询确认的窗口集合；`scheduler`：每个额度组的点火状态，包括这个时刻计划的发送时间（`plan_slot_epoch`、`plan_due_epoch`）和对这个目标关闭的时刻（`closed_slot_epoch`），见“点火”的“时间”；`codex_reset_updates`、`agy_reset_updates`：两个网站各自的已见记录和已推送的排期；`cooldown_notices`：已提醒的过期冷却；`language`：通知语言；`plans`：各账号的原始套餐值、上次单独读取套餐的时间、上次主动查询的窗口、重读截止时间和待发送的套餐变化通知；`credentials`：各账号的凭证问题、指纹和通知状态（见“凭证问题”）。写入临时文件、落盘（`Sync`）后改名替换（`store.StateFile.Save`）。读取时（`store.StateFile.Load`）文件不存在给出空状态；读取出错时返回 `store.ErrStateUnreadable`，不给出状态；无法解析时先把原文件改名为 `state.json.corrupt-<YYYYMMDD-HHMMSS>`，再给出空状态和 `store.ErrStateCorrupt`，改名失败时按读取出错处理 |
+| `state.json` | `groups`：每个窗口的通知基线和最近一次成功主动查询确认的窗口集合；`scheduler`：每个额度组的点火状态，包括这个时刻计划的发送时间（`plan_slot_epoch`、`plan_due_epoch`）和对这个目标关闭的时刻（`closed_slot_epoch`），见“点火”的“时间”；`codex_reset_updates`、`agy_reset_updates`：两个网站各自的已见记录和已推送的排期；`cooldown_notices`：已提醒的过期冷却；`language`：通知语言；`plans`：各账号的原始套餐值、上次单独读取套餐的时间、上次主动查询的窗口、重读截止时间和待发送的套餐变化通知；`credentials`：各账号的凭证问题、指纹和通知状态（见“凭证问题”）；`absent_since`：各账号从凭证列表消失的时间（见下文“账号状态的保留期”）。写入临时文件、落盘（`Sync`）后改名替换（`store.StateFile.Save`）。读取时（`store.StateFile.Load`）文件不存在给出空状态；读取出错时返回 `store.ErrStateUnreadable`，不给出状态；无法解析时先把原文件改名为 `state.json.corrupt-<YYYYMMDD-HHMMSS>`，再给出空状态和 `store.ErrStateCorrupt`，改名失败时按读取出错处理 |
 | `history/YYYY-MM-DD.jsonl` | 按 UTC 日期分文件的额度样本和事件 |
 | `instance.lock` | 实例锁 |
 
+**账号状态的保留期**：`loadCreds` 成功取得 CPA 的凭证列表后，`retireAbsent` 按原始列表核对已有状态的 `auth_index`。第一次缺席的时间记在 `state.json` 的 `absent_since`，再次出现即撤销。满 40 天（`absentRetention`）后仍然缺席才清理该账号的通知基线、点火状态、套餐和凭证问题。凭证停用、服务取消监控但凭证仍在列表中时不计为缺席。历史文件按 `history_retention_days` 单独清理。
+
 历史记录每行一个 JSON：样本为 `{"k":"s","t":秒,"g":额度组,"w":窗口,"r":剩余,"x":重置,"s":"active|passive"}`，事件为 `{"k":"e","t":秒,"g":额度组,"e":类型,"v":级别,"m":文本,"l":标签,"d":详情,"p":参数,"a":账号}`，`a` 是账号的 auth index，只有凭证事件有。`m` 和 `d` 是写给 CPA 日志的中文；`p` 是页面拼出事件文字所需的值：`ignite` 和 `ignite_manual` 为 `model`、`reset`，自动点火的 `ignite_failed` 为 `retry_seconds`、`error`、`summary` 和可选的 `cooldown`、`retry_at`（重试落到下一个时刻）、`retry_unknown`（找不到重试的时刻），手动点火的 `ignite_failed` 为 `manual`（`1`）、`error`、`summary`，`ignite_paused` 为 `until`、`error`、`summary` 和可选的 `reason`（`reason` 为 `auth` 或 `suspended` 时没有 `until`），`credential_invalid` 为 `reason`、`status`、`code`、`summary`、`appeal_url`、`source`（`ignite` 或 `query`），限流时还有 `until`，`credential_restored` 为 `source`，`model_refused` 为 `model`、`fallback`、`hours`，`notify` 为 `title`、`notify_kind`，`notify_failed` 为 `title`、`error`、`notify_kind`（`quota`、`recovery`、`reminder`、`cooldown`、`plan`、`circuit`、`credential`、`suspended`、`rate_limited`、`credential_ok`、`codex_reset`、`agy_reset`），恢复通知还有 `windows`（以逗号连接的窗口 ID），`cooldown_stale` 为 `until`，`plan_change` 为 `from`、`to`（套餐名），`codex_reset` 和 `agy_reset` 为 `count`；`reset` 和 `exhausted` 为 `window`、`remaining`、`kind`（`5h`、`7d` 或空）、`label`（窗口短名）及可选的 `reset`；时间为 RFC 3339 UTC。主动样本每次都写；被动样本只在数值或重置时间变化时写，同一窗口每分钟最多一次，期间的新值暂存在 `pendingSamp`，满一分钟后写入。写入成功后才算这个窗口写过的样本：写入失败时记 warn 日志，样本放回 `pendingSamp`，由下一次写入重试（`writeSamples`）。暂存和重试的样本写入时保留读数的时间，早于历史保留截止日（`historyCutoff`）的直接丢弃。追加写入时，文件末尾不是完整的一行（之前的写入中途失败或被打断）就先补一个换行，使新记录自成一行（`Append`）。扫描（`Scan`）跳过不能解析的行和超过 1 MiB 的行（`maxHistoryLine`），继续读后面的记录。历史接口对超过 2 天的范围分段，每段取最后一个样本：超过 2 天按 10 分钟，超过 4 天按 15 分钟，超过 8 天按 30 分钟，超过 15 天按 1 小时，使这些范围的每个系列不超过约 800 个点（图表约 1000 像素宽）。2 天及以内不分段。分段长度在响应的 `bucket_seconds` 中。每个系列还带有 `resets: [[t, x], ...]`，两个值均为 Unix 秒，表示从样本时间 `t` 起预定重置时间为 `x`。此数组在点降采样之前按原始样本生成，按 `t` 升序；相邻原始样本的非零 `x` 相差超过 60 秒才记为变化，已知与未知之间的切换始终记录，未知使用 `x=0`。范围前生效项使用范围开始前时间最大的样本的 `[t, x]`，其 `t` 可以早于样本的一天前导范围，不要求是该 `x` 首次出现的时间；整个系列从未有重置时间时返回空数组。`points` 仍为 `[t, remaining, passive]`，分段规则独立于重置事件。每个系列带有 `label`（含账号后缀，例如 `ChatGPT#rk`）和 `source_label`（不含后缀），页面按服务和 `source_label` 合并同一额度的多个账号。
 
-管理历史查询通过 `store.History.QueryWindow` 单遍扫描保留记录，扫描时去掉引擎不认识的额度组（不在 `Engine.groups` 中）的样本。每个系列在范围外只保留时间最大的一个前驱样本，以及是否出现过非零重置时间的标记；同一时间的前驱取最后补写值，乱序补写不会覆盖较新的前驱。范围内记录收集后按时间稳定排序，再计算重置变化、点降采样和事件。前驱在一天前导范围内时也作为 `points` 的起始点，更早的前驱只提供重置状态；范围内没有样本的系列不输出。内存为 `O(系列数 + 范围内记录数)`，不对范围外记录排序，不创建磁盘临时文件，不依赖临时目录。扫描循环和范围内处理保留 context 取消检查。
+管理历史查询通过 `store.History.QueryWindow` 单遍扫描保留记录，扫描时按窗口种类筛选，并去掉引擎不认识的额度组（不在 `Engine.groups` 中）的样本。不再上报的窗口按 ID 判断种类和标签（`providers.KnownWindow`）。每个系列在范围外只保留时间最大的一个前驱样本，以及是否出现过非零重置时间的标记；同一时间的前驱取最后补写值，乱序补写不会覆盖较新的前驱。范围内记录收集后按时间稳定排序，再计算重置变化、点降采样和事件。前驱在一天前导范围内时也作为 `points` 的起始点，更早的前驱只提供重置状态；范围内没有样本时也返回只含这一个前驱的系列，供页面估算，一天内没有前驱的系列不输出。内存为 `O(系列数 + 范围内记录数)`，不对范围外记录排序，不创建磁盘临时文件，不依赖临时目录。扫描、跳过超过 1 MiB 的行和处理范围内记录时都检查 context 是否取消。
 
 引擎不认识的额度组没有服务、账号和名称，页面只能用内部的额度组 key 称呼它，`hidden_groups` 也隐藏不了它，所以管理历史不返回它的系列，事件照常返回。凭证在 CPA 中删除或停用、服务取消监控后，`loadCreds` 删去它的额度组。历史文件不删这些样本，凭证以原来的 `auth_index` 回来后，它的系列照常返回。MCP 的历史查询（`mcpHistoryRange`）照常返回它们，`get_quota_history` 把它们标为 `retired account` 或 `retired quota pool`，见“工具数据”。插件刚启动、第一轮查询之前还没有额度组，管理历史没有系列；第一轮查询应用读数后，页面在下一次读状态时重新读取历史。
 

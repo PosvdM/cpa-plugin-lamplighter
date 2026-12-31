@@ -57,6 +57,10 @@ type Ignition struct {
 	Body func(model string) map[string]any
 	// Candidates returns the models to try for a quota group, in order.
 	Candidates func(group string, available []string) []string
+	// Family returns the model family that the name of a model or of a quota
+	// group tells, "" for neither: a request counts against the quota group
+	// of its model's family. It is nil when the provider has one pool.
+	Family func(name string) string
 	// Hint describes the automatic model choice in the settings.
 	Hint Text
 	// HintGroup is the quota group whose first candidate the settings show.
@@ -173,14 +177,18 @@ func Request(p *Provider, model string) (string, []byte, error) {
 
 // Candidates returns the models to try, in order, for one ignition target.
 // group is the quota group, such as "Gemini" or "Claude / GPT" for
-// Antigravity. A configured override is the only candidate and must exist in
-// available.
+// Antigravity. A configured override is the only candidate; it must exist in
+// available and belong to group (CheckGroup).
 func Candidates(p *Provider, group, override string, available []string) ([]string, error) {
 	if override != "" {
 		for _, model := range available {
-			if model == override {
-				return []string{override}, nil
+			if model != override {
+				continue
 			}
+			if err := CheckGroup(p, group, override); err != nil {
+				return nil, err
+			}
+			return []string{override}, nil
 		}
 		return nil, fmt.Errorf("指定点火模型 %s 不在 CPA 模型列表中", override)
 	}
@@ -192,6 +200,19 @@ func Candidates(p *Provider, group, override string, available []string) ([]stri
 		return nil, errors.New("CPA 模型列表中没有适合该凭证的点火模型")
 	}
 	return out, nil
+}
+
+// CheckGroup returns an error when a request for model would count against
+// another quota group of p than group. A model whose name tells no family
+// (Ignition.Family) passes: CPA can serve a model under any alias.
+func CheckGroup(p *Provider, group, model string) error {
+	if p.Ignition == nil || p.Ignition.Family == nil {
+		return nil
+	}
+	if own, want := p.Ignition.Family(model), p.Ignition.Family(group); own != "" && want != "" && own != want {
+		return fmt.Errorf("点火模型 %s 不属于 %s 额度组", model, group)
+	}
+	return nil
 }
 
 // chatBody is an OpenAI chat completion request for model.

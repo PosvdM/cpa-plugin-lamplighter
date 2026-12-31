@@ -20,7 +20,8 @@ Lamplighter is a native plugin for [CLIProxyAPI](https://github.com/router-for-m
 ## Features
 
 - **Quota monitoring**: queries quota on a schedule and also reads the quota that upstream providers return while CPA serves real requests.
-- **Notifications** through Bark or a [webhook](#webhook) (Feishu, ntfy, DingTalk, Telegram and others): alerts when remaining quota drops to 50%, 20%, 10% and zero, and for problems that need attention, such as an invalid credential or paused ignition; optional recovery notifications, pre-reset reminders and forwarding of reset signals from [Did Codex Reset](https://didcodexreset.com/) and [Agy Reset](https://agyreset.com/), third-party monitoring sites.
+- **Resets**: upcoming schedules and past resets from the third-party monitoring sites [Did Codex Reset](https://didcodexreset.com/) and [Agy Reset](https://agyreset.com/). These reports do not confirm that your account has reset.
+- **Notifications** through Bark or a [webhook](#webhook) (Feishu, ntfy, DingTalk, Telegram and others): alerts when remaining quota drops to 50%, 20%, 10% and zero, and for problems that need attention, such as an invalid credential or paused ignition; optional recovery notifications, pre-reset reminders and forwarding of third-party reset signals.
 - **[Window ignition](#window-ignition)**: sends every account a minimal request at fixed times of the day, so that 5-hour windows roll on back to back.
 - **[MCP](#mcp)**: coding agents can query quota over MCP.
 
@@ -78,6 +79,8 @@ A 5-hour window starts with the first request after a reset; if nobody uses the 
 The request goes out 3 seconds after the time, or 3 seconds after the window's reset when it resets within about 9 minutes after the time (such as the window the previous time started). While the 5-hour quota is used up, the times before its reset are skipped, without a request or a notification. A time not ignited within 10 minutes is not made up for; the next one follows. The first and last times can be changed in the settings view. The request goes through CPA's own model executor and is pinned to one account.
 
 When ignition fails, the plugin retries, or pauses ignition for that quota group until the next time, depending on the error; failures in a row send one notification, at the first pause. An invalid credential or a suspended account stops scheduled ignition for that account until you log in again, update the credential or a manual “Ignite now” succeeds. Timing, model selection and failure protection are detailed in the [architecture document (in Chinese)](./docs/architecture.md#点火).
+
+If you enable both Antigravity quota groups (Gemini and Claude / GPT), leave the shared model blank or [set a model per group (in Chinese)](./docs/configuration.md#服务). The plugin sends no ignition request for a model that belongs to the other group. Once the suspension of an Antigravity account is lifted, a successful “Ignite now” clears the suspended mark. Refreshing the quota alone does not.
 
 When the quota comes back early, for example after a reset card, while CPA still cools the account down until the original reset, CPA rejects every request and ignition in between. The plugin sends a reminder; clear the account's cooldown in the CPA Management Center.
 
@@ -197,6 +200,7 @@ plugins:
 ```
 
 - Feishu, DingTalk and WeCom answer HTTP 200 when a message fails too, with the error code in the response, so set `success_json`; otherwise failed deliveries count as successful.
+- For form or plain-text bodies, the plugin hides the response text to avoid exposing keys echoed by the server. It still checks `success_json` if set.
 - Signature verification of Feishu and DingTalk bots is not supported. Use a custom keyword or an IP allowlist in the bot's security settings instead; with a keyword, put it in the body, such as `"text":"Lamplighter {{text}}"`.
 
 ## Security and risk
@@ -204,6 +208,7 @@ plugins:
 - The plugin reads the access token from the credential file into memory only to query quota, and never writes it to logs or disk. The page's data API requires the CPA management key; MCP uses its own key.
 - Before an error text is written to the log or the history, or shown on the page, over MCP or in notifications, emails keep only the last two characters of the user name (such as `***rk`), URLs lose their query, and token-like strings become an ellipsis.
 - Quota queries use the same URLs and headers as the quota page of the CPA Management Center, and leave through the same proxy exit as CPA's model requests. When an account's proxy cannot be parsed, the plugin skips the query instead of connecting directly.
+- When you open the quota page, the plugin queries `didcodexreset.com` and `agyreset.com` for reset records, even if notification forwarding is off for both sites. These requests carry no account information and do not trigger notifications, ignition or quota refreshes.
 - `bark_url`, `webhook`, `models_api_key` and `mcp_key` are stored in plain text in CPA's `config.yaml`, visible to anyone with the management key.
 - Each service restricts the use of subscription accounts through third-party tools in its own way. Using accounts through CPA, sending scheduled ignition requests and querying quota may all put accounts at risk. Use it at your own discretion.
 

@@ -98,7 +98,7 @@ type Engine struct {
 	// (loadCreds): creds then holds every account monitored.
 	credsListed bool
 	groups      map[string]*GroupView
-	targets     []TargetView
+	targets     map[string]store.TargetState
 	events      []Event
 	lastPoll    time.Time
 	nextPoll    time.Time
@@ -117,6 +117,8 @@ type Engine struct {
 	nextModels map[string]string
 	// latest is the latest release when it is newer than this version.
 	latest release.Release
+	// 各站点独立缓存管理页面的重置记录，不读写通知状态。
+	resetPages map[string]*resetPages
 	// releaseMu is held while the latest release is read, and guards
 	// releaseTried and releaseAt, when a read was last tried and when one last
 	// succeeded.
@@ -125,9 +127,9 @@ type Engine struct {
 	releaseAt    time.Time
 	// plans is the raw plan per auth index, a copy of state.Plans.
 	plans map[string]string
-	// credProblems is the reason of the credential problem per auth index,
+	// credProblems is the credential problem and ignition hold per auth index,
 	// a copy of state.Credentials.
-	credProblems map[string]string
+	credProblems map[string]credentialSnapshot
 
 	// Owned by the loop goroutine.
 	state *store.State
@@ -166,7 +168,9 @@ type Engine struct {
 	refused map[string]time.Time
 
 	usageCh chan usageEvent
+	// 每次重启都更换这两个通道，上一轮还没交给主循环的命令不能在重启后执行。
 	cmdCh   chan command
+	runDone chan struct{}
 	wakeCh  chan struct{}
 	stopCh  chan struct{}
 	doneCh  chan struct{}
@@ -182,8 +186,12 @@ func New(opts Options) *Engine {
 	}
 	cfg := config.Default()
 	e := &Engine{
-		host:           opts.Host,
-		version:        opts.Version,
+		host:    opts.Host,
+		version: opts.Version,
+		resetPages: map[string]*resetPages{
+			"codex": newResetPages(notify.DidCodexReset),
+			"agy":   newResetPages(notify.AgyReset),
+		},
 		defaultDataDir: opts.DataDir,
 		hostConfigPath: opts.HostConfigPath,
 		now:            now,
@@ -201,6 +209,7 @@ func New(opts Options) *Engine {
 		lister:         &models.Lister{},
 		usageCh:        make(chan usageEvent, 512),
 		cmdCh:          make(chan command),
+		runDone:        make(chan struct{}),
 		wakeCh:         make(chan struct{}, 1),
 		stopCh:         make(chan struct{}),
 		doneCh:         make(chan struct{}),
@@ -408,6 +417,7 @@ func (e *Engine) supervise() {
 					e.logf("error", "后台循环异常，将在 30 秒后重启：%v\n%s", r, debug.Stack())
 				}
 			}()
+			defer e.notRunning()
 			e.run()
 		}()
 		if !e.sleep(restartDelay) {
@@ -421,8 +431,21 @@ func (e *Engine) releaseLock() {
 		e.lock.Release()
 		e.lock = nil
 	}
+}
+
+// notRunning marks the loop as not running once it has ended. A loop that
+// supervise runs again takes no command of this one and reads the quota
+// anew before the tools report it.
+func (e *Engine) notRunning() {
 	e.mu.Lock()
 	e.running = false
+	if !e.stopped {
+		close(e.runDone)
+		e.cmdCh = make(chan command)
+		e.runDone = make(chan struct{})
+		e.lastPoll, e.nextPoll = time.Time{}, time.Time{}
+		delete(e.pollErrs, "")
+	}
 	e.mu.Unlock()
 }
 
@@ -514,10 +537,11 @@ func (e *Engine) openStores(cfg config.Config) error {
 	e.history = &store.History{Dir: filepath.Join(dir, "history")}
 	e.mu.Lock()
 	e.lang = notify.NormalizeLang(state.Language)
-	e.credProblems = map[string]string{}
+	e.credProblems = map[string]credentialSnapshot{}
+	e.targets = nil
 	for authIndex, st := range state.Credentials {
 		if st != nil && st.Reason != "" {
-			e.credProblems[authIndex] = st.Reason
+			e.credProblems[authIndex] = credentialSnapshot{st.Reason, !st.Changed}
 		}
 	}
 	e.plans = map[string]string{}

@@ -72,3 +72,26 @@ func TestNewCycleStartingHighIsQuiet(t *testing.T) {
 		t.Fatalf("%+v", sender.sent)
 	}
 }
+
+func TestMinutePrecisionDoesNotRepeatThresholdAlert(t *testing.T) {
+	start := time.Date(2026, 12, 30, 13, 0, 0, 0, time.UTC)
+	reset := start.Add(2*time.Hour + 59*time.Second)
+	rounded := reset.Truncate(time.Minute)
+	for _, at := range []time.Time{start, rounded.Add(-5 * time.Second)} {
+		sender := &fakeSender{}
+		st := store.NewState()
+		a := alerts(config.Default(), sender)
+		for i, w := range []Group{fiveHour(80, reset), fiveHour(19, reset), fiveHour(21, rounded), fiveHour(19, reset)} {
+			a.ProcessGroup(context.Background(), st, w, at.Add(time.Duration(i)*time.Second))
+		}
+		count := 0
+		for _, msg := range sender.sent {
+			if msg.Kind == KindQuota {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatalf("at %s: %d quota alerts: %+v", at, count, sender.sent)
+		}
+	}
+}

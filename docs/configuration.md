@@ -95,11 +95,13 @@
 | `ignite` | 是否自动点火 |
 | `model` | 指定点火模型，留空时自动选择；必须出现在 CPA 的模型列表中 |
 | `groups` | 仅 Antigravity：允许点火的额度组，默认 `["Gemini"]`；空数组 `[]` 表示一个都不点，省略时使用默认值 |
-| `models` | 仅 Antigravity：按额度组指定模型，例如 `{"Gemini": "gemini-3.5-flash-lite"}` |
+| `models` | 仅 Antigravity：按额度组指定模型，例如 `{"Gemini": "gemini-3.5-flash-lite"}`，优先于 `model` |
+
+Antigravity 的 `model` 作用于所有未在 `models` 中单独指定模型的额度组。指定的模型不能属于另一个额度组，即使暂时读不到 CPA 的模型列表也一样；名称看不出系列的别名不受此限制。若同时启用 Gemini 和 Claude / GPT 两组，建议留空 `model`，按需在 `models` 中分组指定。
 
 ## 重置信号转发
 
-`codex_reset_updates` 控制 [Did Codex Reset](https://didcodexreset.com/zh.html)（Codex）的转发，`agy_reset_updates` 控制 [Agy Reset](https://agyreset.com/zh)（Antigravity）的转发。两者互不影响，配置项相同：
+`codex_reset_updates` 控制 [Did Codex Reset](https://didcodexreset.com/zh.html)（Codex）的转发，`agy_reset_updates` 控制 [Agy Reset](https://agyreset.com/zh)（Antigravity）的转发。开关只控制后台转发。打开额度页时，即使两个开关都关闭，插件也会向两个站点查询[重置排期和历史记录](./architecture.md#重置排期和历史记录)。两者互不影响，配置项相同：
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -137,6 +139,8 @@ mcp_key: "<MCP 专用密钥>"
 - `{{kind}}`：`quota` 额度下降、`recovery` 额度恢复、`reminder` 重置提醒、`plan` 套餐变化、`cooldown` CPA 冷却未解除、`circuit` 点火暂停、`credential` 凭证失效、`suspended` 账号已停用、`rate_limited` 被限流、`credential_ok` 凭证已恢复、`codex_reset` Did Codex Reset、`agy_reset` Agy Reset、`test` 测试推送。
 
 占位符按所在位置自动转义：地址中做 URL 编码；JSON 请求体中做 JSON 字符串转义，所以要写在引号里；表单请求体中做表单编码；请求头中把换行换成空格。没有设置 `Content-Type` 请求头时，请求体是 JSON（占位符写在引号里）就按 JSON 发送，否则按纯文本发送。
+
+自定义请求体只有在内容为 JSON 对象或数组且按 JSON 类型发送时，测试结果和错误信息才显示脱敏后的响应片段。表单和纯文本可能包含服务端原样返回的密钥，因此不显示响应正文。`success_json` 仍然生效。
 
 不写 `body` 时发送的 JSON：
 

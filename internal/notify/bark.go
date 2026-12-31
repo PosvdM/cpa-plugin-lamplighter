@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/textproto"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -104,39 +106,96 @@ func (b *Bark) Send(ctx context.Context, msg Message) error {
 	target := fmt.Sprintf("%s/%s/%s?%s", base, escape(msg.Title), escape(msg.Body), params.Encode())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return fmt.Errorf("Bark 请求无法创建: %w", unwrapURLError(err))
+		return fmt.Errorf("Bark 请求无法创建: %w", requestError(err))
 	}
 	if b.UserAgent != "" {
 		req.Header.Set("User-Agent", b.UserAgent)
 	}
 	resp, err := sameHostClient(b.Client, 20*time.Second).Do(req)
 	if err != nil {
-		// The *url.Error text holds the request URL with the device key.
-		return fmt.Errorf("Bark 推送失败: %w", unwrapURLError(err))
+		return fmt.Errorf("Bark 推送失败: %w", requestError(err))
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Bark HTTP %d: %s", resp.StatusCode, truncate(string(raw), 200))
-	}
 	var payload struct {
-		Code *int `json:"code"`
+		Code    *int `json:"code"`
+		Message any  `json:"message"`
 	}
-	if json.Unmarshal(raw, &payload) == nil && payload.Code != nil && *payload.Code != 200 {
-		return fmt.Errorf("Bark 返回 code=%d: %s", *payload.Code, truncate(string(raw), 200))
+	parsed := json.Unmarshal(raw, &payload) == nil
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("Bark HTTP %d%s", resp.StatusCode, barkReason(payload.Message))
+	}
+	if parsed && payload.Code != nil && *payload.Code != 200 {
+		return fmt.Errorf("Bark 返回 code=%d%s", *payload.Code, barkReason(payload.Message))
 	}
 	return nil
 }
 
-// unwrapURLError drops the request URL that *url.Error adds to the message,
-// since push URLs carry keys and tokens.
-func unwrapURLError(err error) error {
+// apnsReasons are the reasons of APNs that name what to do about a failed
+// push.
+var apnsReasons = []string{
+	"BadDeviceToken", "Unregistered", "ExpiredToken", "DeviceTokenNotForTopic", "PayloadTooLarge",
+	"TooManyRequests", "TooManyProviderTokenUpdates", "ExpiredProviderToken", "InvalidProviderToken",
+	"InternalServerError", "ServiceUnavailable", "Shutdown",
+}
+
+// barkReason is the known reason in answer, the message of a Bark
+// server, to follow the status, or "". The answer itself is never shown:
+// the server names the device key in it, a short key may look like any
+// word, and a proxy in front may repeat the URL in an encoding of its own.
+func barkReason(answer any) string {
+	message, _ := answer.(string)
+	switch {
+	case strings.HasPrefix(message, "device key is empty"):
+		return "：缺少设备密钥"
+	case strings.HasPrefix(message, "failed to get device token"):
+		return "：设备密钥无效或未注册"
+	case strings.HasPrefix(message, "push failed"):
+		for _, reason := range apnsReasons {
+			if strings.HasSuffix(message, ": "+reason) {
+				return "：APNs 拒绝推送（" + reason + "）"
+			}
+		}
+		return "：APNs 推送失败"
+	}
+	return ""
+}
+
+// quotedPattern is a quoted string as %q writes it.
+var quotedPattern = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
+// requestError is err, from building or sending a request, without what may
+// hold a key: the request URL that *url.Error adds, and the parts of the
+// URL and of the answer that net/http quotes, such as a malformed status
+// line or Location. A quoted single character stays. The result wraps the
+// cause.
+func requestError(err error) error {
 	var urlErr *url.Error
 	for errors.As(err, &urlErr) {
 		err = urlErr.Err
 	}
-	return err
+	text := quotedPattern.ReplaceAllStringFunc(err.Error(), func(quoted string) string {
+		if len(quoted) <= len(`"x"`) {
+			return quoted
+		}
+		return `"…"`
+	})
+	// textproto writes a malformed header line without quotes.
+	var protocolErr textproto.ProtocolError
+	if errors.As(err, &protocolErr) {
+		text = "malformed response header"
+	}
+	return &cleanError{text: text, err: err}
 }
+
+// cleanError is err with another text.
+type cleanError struct {
+	text string
+	err  error
+}
+
+func (e *cleanError) Error() string { return e.text }
+func (e *cleanError) Unwrap() error { return e.err }
 
 func truncate(text string, n int) string {
 	runes := []rune(text)

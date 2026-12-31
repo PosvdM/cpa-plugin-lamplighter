@@ -142,7 +142,10 @@ func TestModelRejected(t *testing.T) {
 		{&host.Error{Code: "host_call_failed", Message: "auth_not_found: no auth available", Status: 503}, false},
 		{&host.Error{Code: "host_call_failed", Message: "upstream error", Status: 502}, false},
 		// A disabled account refuses every model; it is no model rejection.
-		{&host.Error{Code: "host_call_failed", Message: `{"error":{"code":400,"message":"This service has been disabled in this account.","status":"FAILED_PRECONDITION"}}`, Status: 400}, false},
+		{&host.Error{Code: "host_call_failed", Message: `{"error":{"code":400,"message":"This service has been disabled in this account for violation of Terms of Service.","status":"FAILED_PRECONDITION"}}`, Status: 400}, false},
+		{&host.Error{Code: "host_call_failed", Message: `{"error":{"code":403,"message":"This service has been disabled in this account.","details":[{"reason":"TOS_VIOLATION"}]}}`, Status: 403}, false},
+		// A model disabled in the account is one, also with HTTP 403.
+		{&host.Error{Code: "host_call_failed", Message: `{"error":{"code":403,"message":"Model x is disabled in this account.","status":"PERMISSION_DENIED"}}`, Status: 403}, true},
 		{&host.Error{Code: "host_call_failed", Message: `{"error":{"message":"Your account has been deactivated.","type":"invalid_request_error","code":"account_deactivated"}}`, Status: 400}, false},
 		{ErrNotConfirmed, false},
 		{errors.Join(ErrNoModel, errors.New("not found")), false},

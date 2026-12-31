@@ -86,26 +86,9 @@ func (r ResetRecord) str(key string) string {
 
 // FetchResetRecords reads the latest records of src.
 func FetchResetRecords(ctx context.Context, src ResetSource, client *http.Client, userAgent string) ([]ResetRecord, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src.RecordsURL, nil)
+	raw, _, err := readResetFeed(ctx, src.Name, src.RecordsURL, client, userAgent)
 	if err != nil {
 		return nil, err
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", userAgent)
-	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s HTTP %d", src.Name, resp.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, fmt.Errorf("读取 %s 的响应失败: %w", src.Name, err)
 	}
 	var payload struct {
 		OK   bool `json:"ok"`
@@ -123,6 +106,31 @@ func FetchResetRecords(ctx context.Context, src ResetSource, client *http.Client
 		}
 	}
 	return out, nil
+}
+
+func readResetFeed(ctx context.Context, name, address string, client *http.Client, userAgent string) ([]byte, http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", userAgent)
+	if client == nil {
+		client = &http.Client{Timeout: 20 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, resp.Header, fmt.Errorf("%s HTTP %d", name, resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, nil, fmt.Errorf("读取 %s 的响应失败: %w", name, err)
+	}
+	return raw, resp.Header, nil
 }
 
 func stringList(value any) []string {

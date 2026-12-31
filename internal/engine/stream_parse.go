@@ -74,6 +74,10 @@ func streamErrorText(raw string) error {
 	return streamError(nil)
 }
 
+// genericStreamCodes are the codes and types of an error that tell nothing
+// about its kind.
+var genericStreamCodes = map[string]bool{"": true, "api_error": true, "server_error": true, "internal_server_error": true}
+
 func streamError(v map[string]any) error {
 	detail := object(v["error"])
 	response := object(v["response"])
@@ -134,6 +138,19 @@ func streamError(v map[string]any) error {
 		// account_deactivated as invalid_request_error, which would read
 		// as a rejected model.
 		status = 403
+	}
+	// A model disabled in the account keeps the matching constant of
+	// failure.ModelDisabledPhrase, so that failure.ModelDisabled sorts it
+	// like the same HTTP error. Without a status and with no code or a
+	// generic one, it is a 403 as well; a status or code of another kind,
+	// such as a rate limit, decides alone.
+	if words := failure.ModelDisabledPhrase(str(detail["message"])); words != "" && len(identifiers) == 0 {
+		if explicit == 0 && genericStreamCodes[str(detail["code"])] && genericStreamCodes[str(detail["type"])] {
+			status = 403
+		}
+		if status == 400 || status == 403 || status == 404 {
+			message += ": " + words
+		}
 	}
 	for _, key := range []string{"code", "type"} {
 		value := str(detail[key])

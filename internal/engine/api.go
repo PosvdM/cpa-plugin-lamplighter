@@ -139,10 +139,12 @@ type commandReply struct {
 	err error
 	// results is the outcome per channel of test_notify.
 	results []ChannelResult
+	// asOf 是刷新命令执行完的时刻，不能等工具读到回复后再取。
+	asOf time.Time
 }
 
-// ErrNotRunning means the background loop has not started yet.
-var ErrNotRunning = errors.New("Lamplighter 尚未就绪：CPA 启动后约 20 秒开始运行，或插件已在配置中停用")
+// ErrNotRunning 表示后台循环正在启动或等待重启，或插件已停用。
+var ErrNotRunning = errors.New("Lamplighter 尚未就绪，请稍后再试；如果插件已在 CPA 配置中停用，请先启用")
 
 func (e *Engine) send(kind, arg string) error {
 	return e.dispatch(kind, arg).err
@@ -152,6 +154,7 @@ func (e *Engine) send(kind, arg string) error {
 func (e *Engine) dispatch(kind, arg string) commandReply {
 	e.mu.Lock()
 	ready := e.running && e.enabled
+	commands, runDone := e.cmdCh, e.runDone
 	e.mu.Unlock()
 	if !ready {
 		return commandReply{err: ErrNotRunning}
@@ -160,7 +163,9 @@ func (e *Engine) dispatch(kind, arg string) commandReply {
 	timer := time.NewTimer(commandTimeout)
 	defer timer.Stop()
 	select {
-	case e.cmdCh <- cmd:
+	case commands <- cmd:
+	case <-runDone:
+		return commandReply{err: ErrNotRunning}
 	case <-timer.C:
 		return commandReply{err: errors.New("后台任务繁忙，请稍后再试")}
 	case <-e.stopCh:
@@ -246,7 +251,11 @@ func (e *Engine) runCommand(ctx context.Context, cmd command) {
 	}
 	e.refreshTargets(cfg)
 	e.saveState()
-	cmd.reply <- commandReply{err: err, results: results}
+	reply := commandReply{err: err, results: results}
+	if cmd.kind == "refresh" && err == nil {
+		reply.asOf = e.now()
+	}
+	cmd.reply <- reply
 }
 
 // testNotify sends the test message to all channels at once, so the test
@@ -347,7 +356,10 @@ type AccountStatus struct {
 	// CredentialProblem is "auth" when the provider rejects the credential
 	// and "suspended" when it disabled the account, see
 	// store.CredentialState; empty otherwise.
-	CredentialProblem string        `json:"credential_problem,omitempty"`
+	CredentialProblem string `json:"credential_problem,omitempty"`
+	// CredentialBlocked is true only while the problem holds automatic
+	// ignition. A changed credential may be tried before the problem clears.
+	CredentialBlocked bool          `json:"credential_blocked,omitempty"`
 	Groups            []GroupStatus `json:"groups"`
 	// Plan is the name of the account's plan, empty while it is not known,
 	// and DefaultWeight the weight of the account in the total of several
@@ -478,10 +490,10 @@ func (e *Engine) Status() Status {
 		LastPoll:           e.lastPoll,
 		NextPoll:           e.nextPoll,
 		Config:             cfg,
-		Targets:            append([]TargetView{}, e.targets...),
 		Providers:          providerInfos(),
 		GroupOrder:         providers.GroupOrder(),
 	}
+	status.Targets = e.targetViewsLocked(cfg, status.Now)
 	status.LatestVersion, status.ReleaseURL = e.latest.Version, e.latest.URL
 	_, status.UTCOffset = e.now().In(e.cfg.Location()).Zone()
 	creds := make([]*Cred, 0, len(e.creds))
@@ -522,7 +534,8 @@ func (e *Engine) Status() Status {
 			Unavailable: cred.Unavailable,
 			Error:       e.pollErrs[cred.AuthIndex],
 
-			CredentialProblem: e.credProblems[cred.AuthIndex],
+			CredentialProblem: e.credProblems[cred.AuthIndex].reason,
+			CredentialBlocked: e.credProblems[cred.AuthIndex].blocked,
 		}
 		plan := providers.PlanOf(cred.Provider, e.plans[cred.AuthIndex])
 		account.Plan, account.DefaultWeight = plan.Name, plan.Weight
@@ -702,17 +715,23 @@ const historyLead = 24 * time.Hour
 // last sample before the span, within historyLead, so that the chart line
 // reaches the left edge instead of starting at the first sample in the span.
 // With kind "5h" or "7d" only windows of that kind are returned, otherwise
-// all windows.
+// all windows; the scan drops the samples of the others, so that they do
+// not count toward the bucket limit of store.History.QuerySampled.
 //
-// The page's history (History, HistoryRange) also leaves out the samples
-// of quota groups the engine does not know (not in e.groups), such as
-// those of an account removed or disabled in CPA: without the group's
-// provider, account and label the page could only name them by the
-// internal group key, and hidden_groups could not hide them. The history
-// files keep them, and the series shows again once the account returns
-// with the same auth_index. The MCP history (mcpHistoryRange) keeps
-// them, named by the group key, for get_quota_history to report as a
-// retired account or quota pool.
+// The page's history (History, HistoryRange) also has a series for each
+// window without a sample in the span whose last sample is within
+// historyLead before it, with that sample alone: the page estimates the
+// value now from it. The MCP history has only windows with a sample in
+// the span.
+//
+// The page's history also leaves out the samples of quota groups the
+// engine does not know (not in e.groups), such as those of an account
+// removed or disabled in CPA: without the group's provider, account and
+// label the page could only name them by the internal group key, and
+// hidden_groups could not hide them. The history files keep them, and the
+// series shows again once the account returns with the same auth_index. The
+// MCP history (mcpHistoryRange) keeps them, named by the group key, for
+// get_quota_history to report as a retired account or quota pool.
 func (e *Engine) History(span time.Duration, kind string) (HistoryResponse, error) {
 	return e.historyContext(context.Background(), span, kind, historyMode{}, nil)
 }
@@ -739,11 +758,15 @@ func (e *Engine) historyContext(ctx context.Context, span time.Duration, kind st
 		return resp, nil
 	}
 	history := &store.History{Dir: dataDir + "/history"}
+	filter := kind == quota.KindFiveHour || kind == quota.KindSevenDay
 	keep := func(record store.Record) bool {
 		if _, known := labels[record.Group]; record.Kind == "s" && !bounded && !known {
 			return false
 		}
-		return accept == nil || accept(record)
+		if accept != nil && !accept(record) {
+			return false
+		}
+		return !filter || record.Kind != "s" || historyWindowKind(labels[record.Group], record.Window) == kind
 	}
 	var records []store.Record
 	var window store.HistoryWindow
@@ -774,11 +797,12 @@ func (e *Engine) historyContext(ctx context.Context, span time.Duration, kind st
 	// before the span as its first point.
 	newSeries := func(record store.Record) *Series {
 		key := record.Group + "|" + record.Window
-		// Windows no longer reported are known by their ID.
-		kind := quota.Kind(quota.Window{ID: record.Window})
-		s := &Series{Group: record.Group, Window: record.Window, WindowLabel: record.Window, Kind: kind, Points: [][3]float64{}}
-		if kind != "" {
-			s.WindowLabel = kind
+		s := &Series{Group: record.Group, Window: record.Window, WindowLabel: record.Window, Kind: historyWindowKind(labels[record.Group], record.Window), Points: [][3]float64{}}
+		if s.Kind != "" {
+			s.WindowLabel = s.Kind
+		}
+		if _, label := providers.KnownWindow(record.Window); label != "" {
+			s.WindowLabel = label
 		}
 		if group, ok := labels[record.Group]; ok {
 			s.Label = group.Label
@@ -788,7 +812,6 @@ func (e *Engine) historyContext(ctx context.Context, span time.Duration, kind st
 			for _, w := range group.Windows {
 				if w.ID == record.Window {
 					s.WindowLabel = quota.ShortLabel(w.Label)
-					s.Kind = quota.Kind(w.Window)
 				}
 			}
 		} else {
@@ -874,11 +897,21 @@ func (e *Engine) historyContext(ctx context.Context, span time.Duration, kind st
 			return resp, err
 		}
 	}
-	filter := kind == quota.KindFiveHour || kind == quota.KindSevenDay
-	for _, key := range order {
-		if filter && series[key].Kind != kind {
-			continue
+	if !bounded {
+		// A window whose last sample lies before the span, within
+		// historyLead, gets a series with that sample alone.
+		var keys []string
+		for key := range before {
+			if series[key] == nil {
+				keys = append(keys, key)
+			}
 		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			newSeries(window.Before[key])
+		}
+	}
+	for _, key := range order {
 		series[key].Resets = [][2]int64{}
 		if knownReset[key] {
 			series[key].Resets = append(series[key].Resets, resetEvents[key]...)
@@ -886,6 +919,22 @@ func (e *Engine) historyContext(ctx context.Context, span time.Duration, kind st
 		resp.Series = append(resp.Series, *series[key])
 	}
 	return resp, nil
+}
+
+// historyWindowKind returns the kind of the window with the given ID in
+// the history of group: that of the group's current window or, for one no
+// longer reported, the kind its ID tells; empty for another length.
+func historyWindowKind(group GroupView, id string) string {
+	for _, w := range group.Windows {
+		if w.ID == id {
+			return quota.Kind(w.Window)
+		}
+	}
+	if kind := quota.Kind(quota.Window{ID: id}); kind != "" {
+		return kind
+	}
+	kind, _ := providers.KnownWindow(id)
+	return kind
 }
 
 // notifyParams returns the event params of a notification: its title, its
