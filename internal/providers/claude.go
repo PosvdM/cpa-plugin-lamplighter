@@ -72,6 +72,29 @@ var claudeWindows = []struct {
 	{"iguana_necktie", quota.WindowFable, quota.LabelFable, quota.SevenDays},
 }
 
+// antigravityWindows holds the kinds of the bucket IDs that Google gives the
+// windows of Antigravity's two quota groups.
+var antigravityWindows = map[string]string{
+	"gemini-5h": quota.KindFiveHour, "gemini-weekly": quota.KindSevenDay,
+	"3p-5h": quota.KindFiveHour, "3p-weekly": quota.KindSevenDay,
+}
+
+// KnownWindow returns the kind and label of a window known by its ID alone,
+// as the history knows one that is no longer reported. Both are empty for an
+// unknown ID; the label is also empty when the kind says it all.
+func KnownWindow(id string) (kind, label string) {
+	for _, spec := range claudeWindows {
+		if spec.id == id {
+			kind = quota.Kind(quota.Window{Period: spec.period})
+			if short := quota.ShortLabel(spec.label); short != kind {
+				label = spec.label
+			}
+			return kind, label
+		}
+	}
+	return antigravityWindows[id], ""
+}
+
 func fetchClaude(ctx context.Context, doer quota.Doer, cred Credential, _ time.Time) ([]quota.RawGroup, error) {
 	header := bearer(cred)
 	header.Set("User-Agent", ClaudeUserAgent)

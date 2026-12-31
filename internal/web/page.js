@@ -98,7 +98,8 @@
       key_format: "管理密钥只能包含英文字母、数字和符号。",
       refresh_all: "立即刷新全部",
       quota: "额度",
-      ignition: "自动点火",
+      ignition: "自动点火", ignition_rules: "点火规则", chart_guide: "图表说明",
+      today: "今天", tomorrow: "明天",
       col_group: "额度组", col_next: "下次点火", col_reset: "当前重置", col_last: "最近成功", col_model: "模型", col_status: "状态",
       chart_title: "额度变化", chart_window: "额度窗口", chart_range: "时间范围", chart_sort: "排序",
       quota_5h: "5 小时额度", quota_7d: "7 天额度",
@@ -192,13 +193,16 @@
       account_name_aria: "{0} 的名称", account_weight_aria: "{0} 的权重", weight_default: "套餐默认值 {0}",
       rename_clear_note: "这个账号的备注还有其他内容。清空名称会删除整条备注，继续吗？",
       weight: "权重", weight_hint: "同一服务有多个账号时，合计按权重平均剩余额度。权重须大于 0，可带小数；留空使用输入框中提示的套餐默认值。",
-      plan: "套餐：{0}", weight_invalid: "权重必须是大于 0 的数字",
+      weight_invalid: "权重必须是大于 0 的数字",
       cooldown_stale: "额度已恢复，但 CPA 仍冷却到 {0}，期间的请求和点火都会被拒绝；在 CPA 管理中心清除这个账号的冷却。",
       cooldown: "CPA 冷却到 {0}（{1}）",
       blocked_5h: "5 小时额度已用完", blocked_7d: "7 天额度已用完", blocked_other: "{0}额度已用完",
       blocked_until: "{0} 重置后恢复点火", blocked_wait: "额度恢复后恢复点火",
       paused_until: "暂停至 {0}", failures: "失败 {0} 次", rolling: "窗口未开始", normal: "正常",
-      ignition_note: "每天在 {0} 向每个目标发一次点火请求，不管 5 小时窗口是否在计时：窗口已在计时时，这个请求不改变它的重置时间。窗口重置后 {1} 秒仍在时刻后 9 分钟内时（如上一个时刻开始的窗口），等到那时再发。5 小时额度已用完时，跳过重置之前的时刻。时刻后 10 分钟内没点上就等下一个时刻，不补点。",
+      suspended: "账号停用", suspended_note: "解封后点“立即点火”，成功后清除停用标记。仅刷新额度不会清除。",
+      suspended_note_query: "解封后，额度查询成功即清除停用标记。可点“刷新”立即查询。",
+      suspended_note_setup: "解封后需点火成功才能清除停用标记，仅刷新额度不会清除。启用自动点火并选中有 5 小时窗口的额度组后，可点“立即点火”。",
+      ignition_note: "每个时刻向每个目标发一次请求。5 小时窗口正在计时时，请求不改变重置时间。窗口重置后 {0} 秒仍在时刻后 9 分钟内时，等到那时再发。5 小时额度已用完时，跳过重置之前的时刻。时刻后 10 分钟内未成功就等下一个时刻，不补点。",
       no_targets: "没有启用点火的额度组。",
       ignite_now: "立即点火",
       ignite_confirm: "立即向 {0} 发送一次点火请求？5 小时窗口没在计时时，这会开始一个新窗口；已在计时时不改变它。",
@@ -219,6 +223,12 @@
       ev_window_left: "{0} · 剩余 {1}", ev_window_next: "{0} · 剩余 {1} · 下次重置 {2}", ev_window_due: "{0} · 剩余 {1} · {2} 重置",
       ev_limited_until: "{0} · 限流到 {1}", ev_ignite_paused_note: "{0} · 点火已暂停", ev_ignite_paused_until: "{0} · 点火暂停到 {1}", ev_appeal: "申诉", ev_source_ignite: "点火时确认", ev_source_query: "额度查询时确认",
       ev_show_5h: "显示 5 小时重置", ev_show_5h_count: "显示 5 小时重置（{0}）",
+      resets: "重置", reset_source: "重置来源", reset_all: "全部", reset_time: "时间", reset_scope: "重置范围", reset_confidence: "置信度",
+      reset_hint: "来自 Did Codex Reset 和 Agy Reset，不代表你的账号已重置。",
+      reset_pending_state: "待重置", reset_completed_state: "已重置", reset_credited: "已到账", reset_credit_due: "待到账", reset_elapsed_state: "已过期未确认", reset_unknown_state: "未确认",
+      reset_by: "{0} 前", reset_due: "还有 {0}", reset_opens: "距窗口开始 {0}", reset_closes: "距窗口结束 {0}",
+      reset_posted: "{0} 发布", reset_details: "详情", reset_post: "查看原帖",
+      reset_more: "显示更多", reset_none: "暂无重置记录", reset_error: "{0} 加载失败，请稍后重试。",
       no_events: "暂无事件", collapse: "收起", show_more: "显示更多（共 {0} 条）",
       failed: "失败：{0}",
       range_h: "{0} 小时", range_d: "{0} 天", range_mo: "{0} 个月",
@@ -285,6 +295,8 @@
       refresh_all: "Refresh all",
       quota: "Quota",
       ignition: "Ignition",
+      ignition_rules: "Ignition rules", chart_guide: "Chart guide",
+      today: "Today", tomorrow: "Tomorrow",
       col_group: "Quota group", col_next: "Next ignition", col_reset: "Current reset", col_last: "Last success", col_model: "Model", col_status: "Status",
       chart_title: "Quota history", chart_window: "Quota window", chart_range: "Time range", chart_sort: "Order",
       quota_5h: "5-hour quota", quota_7d: "7-day quota",
@@ -378,13 +390,16 @@
       account_name_aria: "Name of {0}", account_weight_aria: "Weight of {0}", weight_default: "Plan default: {0}",
       rename_clear_note: "The note of this account has more lines. Clearing the name deletes the whole note. Continue?",
       weight: "Weight", weight_hint: "For services with several accounts, the total averages their remaining quota by weight. Weights must be above 0 and may have decimals; an empty field uses the plan default shown in it.",
-      plan: "Plan: {0}", weight_invalid: "The weight must be a number above 0",
+      weight_invalid: "The weight must be a number above 0",
       cooldown_stale: "Quota is back, but CPA cools this account down until {0} and rejects requests and ignition until then. Clear the cooldown in the CPA Management Center.",
       cooldown: "CPA cooldown until {0} ({1})",
       blocked_5h: "5-hour quota used up", blocked_7d: "7-day quota used up", blocked_other: "{0} quota used up",
       blocked_until: "Ignition resumes after the reset at {0}", blocked_wait: "Ignition resumes when the quota recovers",
       paused_until: "Paused until {0}", failures: "{0} failures", rolling: "Window not started", normal: "Normal",
-      ignition_note: "Sends every target one ignition request at {0} every day, whether its 5-hour window is running or not: a request into a running window does not change its reset. A window whose reset plus {1} seconds is still within 9 minutes after the time (such as the one the previous time started) gets the request then. While the 5-hour quota is used up, the times before its reset are skipped. A time missed by more than 10 minutes is not made up for.",
+      suspended: "Suspended", suspended_note: "Once the suspension is lifted, use Ignite now; a successful ignition clears the suspended mark. Refreshing the quota alone does not.",
+      suspended_note_query: "Once the suspension is lifted, the next successful quota query clears the suspended mark. Use Refresh to query now.",
+      suspended_note_setup: "Once the suspension is lifted, only a successful ignition clears the suspended mark; refreshing the quota alone does not. Ignite now is available once ignition is on and a quota group with a 5-hour window is selected.",
+      ignition_note: "Sends each target one request per slot. A request during a running 5-hour window leaves its reset time unchanged. If the reset plus {0} seconds falls within 9 minutes after the slot starts, the request waits until then. If the 5-hour quota is used up, slots before the reset are skipped. After 10 minutes without success, ignition waits for the next slot.",
       no_targets: "No quota group has ignition enabled.",
       ignite_now: "Ignite now",
       ignite_confirm: "Send an ignition request to {0} now? It starts a new 5-hour window when none is running, and leaves a running one as it is.",
@@ -405,6 +420,12 @@
       ev_window_left: "{0} · {1} left", ev_window_next: "{0} · {1} left · next reset {2}", ev_window_due: "{0} · {1} left · resets {2}",
       ev_limited_until: "{0} · limited until {1}", ev_ignite_paused_note: "{0} · ignition paused", ev_ignite_paused_until: "{0} · ignition paused until {1}", ev_appeal: "Appeal", ev_source_ignite: "Confirmed by ignition", ev_source_query: "Confirmed by a quota query",
       ev_show_5h: "Show 5-hour resets", ev_show_5h_count: "Show 5-hour resets ({0})",
+      resets: "Resets", reset_source: "Reset source", reset_all: "All", reset_time: "Time", reset_scope: "Scope", reset_confidence: "Confidence",
+      reset_hint: "Did Codex Reset and Agy Reset report public signals, not the status of your account.",
+      reset_pending_state: "Scheduled", reset_completed_state: "Completed", reset_credited: "Credited", reset_credit_due: "Scheduled", reset_elapsed_state: "Expired, unconfirmed", reset_unknown_state: "Unconfirmed",
+      reset_by: "By {0}", reset_due: "In {0}", reset_opens: "Opens in {0}", reset_closes: "Ends in {0}",
+      reset_posted: "{0} (posted)", reset_details: "Details", reset_post: "Original post",
+      reset_more: "Show more", reset_none: "No resets yet", reset_error: "Could not load {0}. Try again later.",
       no_events: "No events yet", collapse: "Show less", show_more: "Show more ({0} in total)",
       failed: "Failed: {0}",
       range_h: "{0}h", range_d: "{0}d", range_mo: "{0} month",
@@ -654,22 +675,29 @@
   // given), so a time across a daylight saving change, as a retry at the
   // next ignition time, reads as the clock will show then. The status gives
   // the plugin's offset now (utc_offset_seconds), used without a configured
-  // zone and when the browser does not know the zone.
+  // zone and when the browser does not know the zone, as "UTC+8" of
+  // timezone_offset_hours. zones keeps the format of each zone, null for one
+  // the browser does not know, so that each zone is tried once.
   function offsetSeconds(t) {
     var at = t ? t.getTime() : Date.now();
     if (zoneSet(status)) {
-      var zones = offsetSeconds.zones || (offsetSeconds.zones = {});
-      try {
-        var format = zones[status.timezone] || (zones[status.timezone] = new Intl.DateTimeFormat("en-US", {
-          timeZone: status.timezone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
-        }));
+      var zones = offsetSeconds.zones || (offsetSeconds.zones = Object.create(null));
+      if (zones[status.timezone] === undefined) {
+        try {
+          zones[status.timezone] = new Intl.DateTimeFormat("en-US", {
+            timeZone: status.timezone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+          });
+        } catch (e) {
+          zones[status.timezone] = null;
+        }
+      }
+      var format = zones[status.timezone];
+      if (format && typeof format.formatToParts === "function" && isFinite(at)) {
         var parts = {};
         format.formatToParts(new Date(at)).forEach(function (part) { parts[part.type] = Number(part.value); });
         var wall = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour % 24, parts.minute, parts.second);
         var zoned = Math.round((wall - Math.floor(at / 1000) * 1000) / 1000);
         if (isFinite(zoned)) return zoned;
-      } catch (e) {
-        // A zone the browser does not know.
       }
     }
     var value = status ? Number(status.utc_offset_seconds) : NaN;
@@ -821,7 +849,14 @@
   // as in "Claude#rk" of a Claude account with several quota groups in the
   // chart's table and the detail heading. Longest first, so an email wins
   // over a part of it.
+  // Every text drawn asks for the names, so they are kept until one of the
+  // lists they come from is another array. Code that changes an entry of
+  // these lists has to replace the list (see saveAccountName), or the page
+  // would show the new name unmasked. Callers must not change the result.
   function accountSecrets() {
+    var from = [status && status.providers, status && status.accounts, status && status.events, history && history.events, history && history.series];
+    var kept = accountSecrets.kept;
+    if (kept && kept.from.every(function (list, i) { return list === from[i]; })) return kept.names;
     var common = {}, found = {};
     providerList().forEach(function (p) { common[p.title] = true; common[p.id] = true; });
     var accounts = (status && status.accounts) || [];
@@ -843,7 +878,9 @@
       past.push(s.auth_index);
     });
     past.forEach(function (name) { add(name); });
-    return Object.keys(found).sort(function (a, b) { return b.length - a.length; });
+    var names = Object.keys(found).sort(function (a, b) { return b.length - a.length; });
+    accountSecrets.kept = { from: from, names: names };
+    return names;
   }
 
   function hasSecret(text) {
@@ -1375,19 +1412,22 @@
         } });
       refreshState.button = refresh;
       card.appendChild(el("div", { class: "account-head" }, [
-        el("span", { class: "type-badge type-" + account.provider }, maskedNodes(account.title).concat(
-          pooledAccount && weight !== 1 ? [el("span", { class: "account-weight", title: translate("weight"), text: "×" + fmtWeight(weight) })] : []
-        )),
-        el("span", { class: "account-email " + SENSITIVE, title: masked ? null : account.email || account.name, text: account.email || account.name })
+        el("span", { class: "type-badge type-" + account.provider }, [
+          el("span", { class: "type-badge-label", title: masked ? null : account.title }, maskedNodes(account.title)),
+          pooledAccount && weight !== 1 ? el("span", { class: "account-weight", title: translate("weight"), text: "×" + fmtWeight(weight) }) : null
+        ]),
+        el("span", { class: "account-email " + SENSITIVE, title: masked ? null : account.email || account.name, text: account.email || account.name }),
+        account.plan ? el("span", { class: "account-plan", title: account.plan, text: account.plan }) : null
       ]));
-      groups.forEach(function (group) {
+      var footer = el("div", { class: "account-footer" });
+      groups.forEach(function (group, i) {
         var block = el("div", { class: "quota-group" });
         if (group.source_label && group.source_label !== providerTitle(account.provider)) {
           block.appendChild(el("div", { class: "group-title", text: group.source_label }));
         }
         (group.windows || []).forEach(function (w) { block.appendChild(quotaRow(group, w, meterIndex++, index)); });
         var foot = freshness(group);
-        if (foot) block.appendChild(foot);
+        if (foot) (i === groups.length - 1 ? footer : block).appendChild(foot);
         card.appendChild(block);
       });
       var cooldown = parseTime(account.cooldown_until);
@@ -1396,17 +1436,39 @@
       } else if (cooldown) {
         card.appendChild(el("div", { class: "cell-note", text: translate("cooldown", fmtDateTime(cooldown), fmtIn(cooldown)) }));
       }
-      if (account.error) card.appendChild(el("div", { class: "error-text" }, maskedNodes(account.error)));
-      card.appendChild(el("div", { class: "account-head cell-note" }, [
-        el("span", { class: "cell-note", text: account.plan ? translate("plan", account.plan) : "" }),
+      var suspension = suspensionNote(account);
+      if (suspension) {
+        card.appendChild(el("div", { class: "quota-group" }, [
+          el("div", {}, [badge("failure", translate("suspended"))]),
+          el("div", { class: "cell-note", text: suspension })
+        ]));
+      }
+      footer.appendChild(el("div", { class: "account-tools no-snapshot" }, [
         refresh, snapshotButton("snapshot_card", function () { return [card]; })
       ]));
+      card.appendChild(footer);
+      if (account.error) card.appendChild(el("div", { class: "error-text" }, maskedNodes(account.error)));
       box.appendChild(card);
     });
   }
 
-  function targetStatus(t) {
+  // How the suspended mark of an Antigravity account ends, "" while it does
+  // not hold automatic ignition. A mark only quota queries found ends with a
+  // successful one; one an ignition found or confirmed needs an ignition,
+  // whose button shows only for the targets of the ignition table.
+  function suspensionNote(account) {
+    if (account.provider !== "antigravity" || account.credential_problem !== "suspended" || !account.credential_blocked) return "";
+    if (!account.credential_ignited) return translate("suspended_note_query");
+    var ignition = (status.config && status.config.ignition) || {};
+    var button = ignition.enabled && (status.targets || []).some(function (t) { return t.auth_index === account.auth_index; });
+    return translate(button ? "suspended_note" : "suspended_note_setup");
+  }
+
+  // suspension is the suspensionNote of the target's account. The mark stops
+  // automatic ignition of all its targets, whatever else holds one back.
+  function targetStatus(t, suspension) {
     var tr = translate;
+    if (suspension) return { kind: "failure", text: tr("suspended"), title: (t.circuit_reason ? t.circuit_reason + " · " : "") + suspension };
     if (t.blocked_window) {
       var until = parseTime(t.blocked_until);
       var blocked = t.blocked_window === "5h" || t.blocked_window === "7d" ? tr("blocked_" + t.blocked_window) : tr("blocked_other", t.blocked_window);
@@ -1459,39 +1521,241 @@
     }, status);
   }
 
-  // The ignition card shows only while ignition is on.
+  // Compare wall dates so a daylight saving change cannot move tomorrow.
+  function targetTime(label, value, today) {
+    var t = parseTime(value), text = "—";
+    if (t) {
+      var day = Math.floor(shifted(t).getTime() / 86400000);
+      var date = day === today ? translate("today") : day === today + 1 ? translate("tomorrow") : fmtDay(t);
+      text = date + " " + fmtClock(t);
+    }
+    return el("td", { class: "target-time mono", "data-label": translate(label), title: fmtDateTimeDay(t), text: text });
+  }
+
   function renderTargets() {
     var body = $("targets");
     clear(body);
     var ignition = (status.config && status.config.ignition) || {};
     $("ignition-card").hidden = !ignition.enabled;
     if (!ignition.enabled) return;
-    $("ignition-note").textContent = translate("ignition_note", ignitionSlots(ignition).map(function (hour) { return pad(hour) + ":00"; }).join(lang === "zh" ? "、" : ", "), ignition.grace_seconds);
+    $("target-slots").textContent = ignitionSlotsText(ignition, status);
+    $("ignition-note").textContent = translate("ignition_note", ignition.grace_seconds);
     if (!status.targets.length) {
       body.appendChild(el("tr", {}, [el("td", { colspan: "7", class: "empty", text: translate("no_targets") })]));
       return;
     }
+    var today = Math.floor(shifted(new Date()).getTime() / 86400000);
+    var suspensions = Object.create(null);
+    (status.accounts || []).forEach(function (a) { suspensions[a.auth_index] = suspensionNote(a); });
     status.targets.forEach(function (t) {
-      var st = targetStatus(t), title = groupTitle(t.key, t.label);
+      var st = targetStatus(t, suspensions[t.auth_index]), title = groupTitle(t.key, t.label);
       var action = "ignite:" + t.key, state = actions[action] || (actions[action] = {});
       var button = el("button", { type: "button", class: "btn btn-secondary btn-sm", text: translate("ignite_now"), disabled: !!state.busy, onclick: function () {
         if (!confirm(translate("ignite_confirm", title))) return;
         runAction(button, API + "/ignite", { target: t.key }, translate("ignited", title), action);
       } });
       state.button = button;
-      var next = parseTime(t.next_due), reset = parseTime(t.reset), last = parseTime(t.last_success);
-      var statusCell = el("td", {}, [badge(st.kind, st.text)]);
+      var statusCell = el("td", { class: "target-status" }, [badge(st.kind, st.text)]);
       if (st.title) statusCell.appendChild(el("div", { class: "cell-note" }, maskedNodes(st.title)));
       body.appendChild(el("tr", {}, [
-        el("td", { class: "strong" }, maskedNodes(title)),
-        el("td", { class: "mono", text: next ? fmtDateTimeDay(next) : "—" }),
-        el("td", { class: "mono", text: reset ? fmtDateTimeDay(reset) : "—" }),
-        el("td", { class: "mono", text: last ? fmtDateTime(last) : "—" }),
-        el("td", { class: "mono", text: t.last_model || "—" }),
+        el("td", { class: "target-name strong" }, maskedNodes(title)),
+        targetTime("col_next", t.next_due, today),
+        targetTime("col_reset", t.reset, today),
+        targetTime("col_last", t.last_success, today),
+        el("td", { class: "target-model mono", text: t.last_model || "—" }),
         statusCell,
         el("td", { class: "actions" }, [button])
       ]));
     });
+  }
+
+  function outsideLink(text, url) {
+    return el("a", { class: "event-link", href: url, target: "_blank", rel: "noopener noreferrer", text: text });
+  }
+
+  // ---- 第三方重置信号 ----
+
+  var resetFeeds = [
+    { source: "codex", product: "Codex", site: "Did Codex Reset", pages: [] },
+    { source: "agy", product: "Antigravity", site: "Agy Reset", pages: [] }
+  ];
+  var resetFilter = "all", resetLimit = 5, resetOpen = new Set(), resetDrawn = "";
+
+  // 上游新增记录时页码会移动。先按站内信号 ID 去重，再合并同一排期的不同帖子。
+  // 各站点独立处理，时间和范围恰好相同的两个服务不能合并。
+  function resetRows(feed, now, pages) {
+    var signals = new Map(), events = new Map();
+    (pages || feed.pages).forEach(function (page) {
+      page.items.forEach(function (r) {
+        var prev = signals.get(r.id);
+        if (!prev || (r.version || 1) > (prev.version || 1)) signals.set(r.id, r);
+      });
+    });
+    signals.forEach(function (r) {
+      var key = r.schedule || "id:" + r.id, prev = events.get(key);
+      if (prev && +parseTime(prev.announced) >= +parseTime(r.announced)) return;
+      events.set(key, r);
+    });
+    var rows = [];
+    events.forEach(function (r, key) {
+      var start = parseTime(r.start), end = parseTime(r.end) || start, state = r.state;
+      // 窗口结束不是完成信号。等待站点确认期间不显示“已重置”。
+      if (state === "pending" && end && +end <= now) state = "elapsed";
+      rows.push({ item: r, key: feed.source + "/" + key, site: feed.site, product: feed.product,
+        state: state, pending: state === "pending", at: +(start || parseTime(r.announced)) });
+    });
+    return rows;
+  }
+
+  function resetOrder(a, b) {
+    if (a.pending !== b.pending) return a.pending ? -1 : 1;
+    return a.pending ? (a.at || Infinity) - (b.at || Infinity) : b.at - a.at;
+  }
+
+  function resetStamp(t, now) {
+    if (!t) return "—";
+    var year = shifted(t).getUTCFullYear();
+    return (year === shifted(new Date(now)).getUTCFullYear() ? "" : year + "/") + fmtDateTime(t);
+  }
+
+  function resetTime(row, now) {
+    var r = row.item, start = parseTime(r.start), end = parseTime(r.end), announced = parseTime(r.announced);
+    var label = resetStamp(start, now), until = start, hint = "reset_due";
+    if (!start) label = announced ? translate("reset_posted", resetStamp(announced, now)) : "—";
+    if (r.deadline && end) {
+      label = translate("reset_by", resetStamp(end, now));
+      until = end;
+    } else if (start && end > start) {
+      label += " ～ " + resetStamp(end, now);
+      hint = now < +start ? "reset_opens" : "reset_closes";
+      until = now < +start ? start : end;
+    }
+    var left = row.pending && until && +until > now ? +until - now : 0;
+    return { label: label, note: left ? translate(hint, left < 60000 ? "<1m" : fmtCountdown(left)) : "" };
+  }
+
+  function appendReset(body, row, now) {
+    var r = row.item, timing = resetTime(row, now), expanded = resetOpen.has(row.key);
+    var style = row.pending ? "warning" : row.state === "completed" ? "success" : "muted";
+    var label = "reset_" + row.state + "_state";
+    if (r.banked && row.pending) label = "reset_credit_due";
+    if (r.banked && row.state === "completed") label = "reset_credited";
+    var links = el("div", { class: "reset-links" });
+    var url = localized(r.details);
+    if (r.announced) links.appendChild(el("span", { text: translate("reset_posted", resetStamp(parseTime(r.announced), now)) }));
+    links.appendChild(url ? outsideLink(row.site, url) : el("span", { text: row.site }));
+    if (r.post) links.appendChild(outsideLink(translate("reset_post"), r.post));
+    var detail = el("tr", { class: "reset-detail", hidden: !expanded }, [el("td", { colspan: "6" }, [
+      links, r.text ? el("div", { class: "reset-original", text: r.text }) : null
+    ])]);
+    var action = el("button", { type: "button", class: "btn btn-sm btn-ghost", "aria-expanded": String(expanded),
+      text: translate(expanded ? "collapse" : "reset_details"), onclick: function () {
+        detail.hidden = !detail.hidden;
+        if (detail.hidden) resetOpen.delete(row.key); else resetOpen.add(row.key);
+        action.setAttribute("aria-expanded", String(!detail.hidden));
+        action.textContent = translate(detail.hidden ? "reset_details" : "collapse");
+      } });
+    body.appendChild(el("tr", { class: "reset-row" }, [
+      el("td", { class: "reset-when" }, [timing.label, el("div", { class: "reset-countdown", text: timing.note })]),
+      el("td", { class: "reset-state" }, [badge(style, translate(label))]),
+      el("td", { class: "reset-service", text: row.product }),
+      el("td", { class: "reset-scope", text: localized(r.scope) }),
+      el("td", { class: "reset-confidence num" }, [el("span", { text: translate("reset_confidence") + " " }), pct(r.confidence == null ? null : r.confidence * 100)]),
+      el("td", { class: "actions" }, [action])
+    ]));
+    body.appendChild(detail);
+  }
+
+  function loadResetPage(feed, page) {
+    feed.loading = true;
+    feed.failed = false;
+    return api("GET", API + "/resets?source=" + feed.source + "&page=" + page, undefined, 30000).then(function (data) {
+      if (!Array.isArray(data.items) || typeof data.more !== "boolean") throw new Error(translate("bad_response"));
+      if (page === 1) {
+        feed.due = Date.now() + (data.fresh_for || 300) * 1000;
+        delete data.fresh_for;
+        // 页码可能已移动。重读时单独保留上次展开的记录，不把两次读取混排。
+        if (JSON.stringify(feed.pages[0]) !== JSON.stringify(data)) {
+          if (!feed.previous && feed.pages.length > 1) feed.previous = feed.pages;
+          feed.pages = [];
+        }
+      }
+      feed.pages[page - 1] = data;
+    }).catch(function () {
+      feed.failed = true;
+      feed.retry = Date.now() + 300000;
+    }).then(function () {
+      feed.loading = false;
+      updateResets();
+    });
+  }
+
+  // 每个来源先取一页。上游将待重置排期放在最前，它们不占历史条数。
+  function nextResetPage(feed, entries, limit, now) {
+    if (!feed.pages.length || now >= feed.due) return 1;
+    var last = feed.pages[feed.pages.length - 1];
+    if (last.more && entries.filter(function (row) { return !row.pending; }).length < limit) return feed.pages.length + 1;
+    return 0;
+  }
+
+  function resetMessage(failed, loading, empty) {
+    var message = $("reset-message");
+    // 两个站点独立刷新。保留各自的“重试”按钮，避免另一站点的进度变化移走焦点。
+    if (message.resetLang !== lang) {
+      message.resetLang = lang;
+      clear(message);
+      resetFeeds.forEach(function (feed) {
+        feed.alert = el("div", { class: "error-text" }, [translate("reset_error", feed.site),
+          el("button", { class: "btn btn-ghost btn-sm", type: "button", text: translate("retry"), onclick: function () {
+            feed.failed = false;
+            updateResets();
+          } })]);
+        message.appendChild(feed.alert);
+      });
+      message.progress = el("div");
+      message.appendChild(message.progress);
+    }
+    resetFeeds.forEach(function (feed) { feed.alert.hidden = !failed.includes(feed); });
+    var text = loading ? translate("loading") : empty && !failed.length ? translate("reset_none") : "";
+    message.progress.className = empty ? "empty" : "hint";
+    message.progress.hidden = !text;
+    if (message.progress.textContent !== text) message.progress.textContent = text;
+  }
+
+  // 切换筛选时，尚未返回的请求只更新自己的来源。
+  function updateResets() {
+    if (!contentReady || $("view-quota").hidden || document.hidden || keyAsked()) return;
+    var now = Date.now(), rows = [], more = false, loading = false, failed = [];
+    resetFeeds.forEach(function (feed) {
+      if (resetFilter !== "all" && feed.source !== resetFilter) return;
+      var entries = resetRows(feed, now), last = feed.pages[feed.pages.length - 1];
+      var need = nextResetPage(feed, entries, resetLimit, now);
+      if (need && !feed.loading && (!feed.failed || now >= feed.retry)) loadResetPage(feed, need);
+      if (!need) feed.previous = null;
+      rows = rows.concat(feed.previous ? resetRows(feed, now, feed.previous) : entries);
+      if (feed.failed && need) failed.push(feed);
+      else if (last && last.more) more = true;
+      if (feed.loading) loading = true;
+    });
+    rows.sort(resetOrder);
+    var limit = rows.filter(function (r) { return r.pending; }).length + resetLimit;
+    $("reset-more").hidden = rows.length <= limit && !more;
+    $("reset-more").setAttribute("aria-disabled", String(loading));
+    $("reset-collapse").hidden = resetLimit === 5;
+    resetMessage(failed, loading, !rows.length);
+    var visible = rows.slice(0, limit), body = $("reset-rows");
+    $("reset-table").hidden = !visible.length;
+    // 状态轮询只更新倒计时，避免打断阅读、选取原文和键盘操作。
+    var stamp = JSON.stringify([lang, zoneKey(status), shifted(new Date(now)).getUTCFullYear(), visible]);
+    if (stamp === resetDrawn) {
+      body.querySelectorAll(".reset-countdown").forEach(function (node, i) {
+        if (visible[i].pending) node.textContent = resetTime(visible[i], now).note;
+      });
+      return;
+    }
+    resetDrawn = stamp;
+    clear(body);
+    visible.forEach(function (row) { appendReset(body, row, now); });
   }
 
   // ---- Events ----
@@ -1971,13 +2235,21 @@
       more.hidden = true;
       return;
     }
-    var total = Math.min(built.rows.length, EVENTS_MAX);
+    var total = Math.min(built.rows.length, EVENTS_MAX), previousDay;
+    // Headings follow filtering and limiting, so they never count as events.
     built.rows.slice(0, eventsExpanded ? EVENTS_MAX : EVENTS_COLLAPSED).forEach(function (row) {
       var ev = row.event, view = eventView(ev, row.notifyKind, row.paused), nodes = eventMasked(ev, view);
       var cell = [el("span", { class: "event-text", title: masked ? null : view.tip || view.detail || null }, nodes.detail)];
-      if (view.link) cell.push(el("a", { class: "event-link", href: view.link, target: "_blank", rel: "noopener noreferrer", text: translate("ev_appeal") }));
+      if (view.link) cell.push(outsideLink(translate("ev_appeal"), view.link));
+      var stamp = fmtDateTime(parseTime(ev.time)), parts = stamp.split(" "), day = parts[0];
+      if (day !== previousDay) {
+        list.appendChild(el("div", { class: "event-day", role: "row" }, [
+          el("span", { role: "rowheader", "aria-colspan": "4", text: day })
+        ]));
+        previousDay = day;
+      }
       list.appendChild(el("div", { class: "event-row", role: "row" }, [
-        el("span", { class: "event-time", role: "cell", text: fmtDateTime(parseTime(ev.time)) }),
+        el("span", { class: "event-time", role: "cell", text: parts[1] || "—", title: stamp }),
         el("span", { class: "event-type", role: "cell" }, [badge(view.style, view.badge)]),
         el("span", { class: "event-label", role: "cell" }, nodes.label),
         el("span", { class: "event-detail", role: "cell" }, cell.concat(pushMarks(row.pushes)))
@@ -2100,6 +2372,7 @@
     if ((renderWindowButtons() || dropped) && (history || historyLoading)) loadHistory(dropped);
     renderAccounts();
     renderTargets();
+    updateResets();
     renderEvents();
     renderLanguageNote();
     renderHiddenChange();
@@ -2207,7 +2480,11 @@
   // result only updates the page.
   function saveAccountName(account, note) {
     return api("PATCH", "/v0/management/auth-files/fields", { name: account.name, note: note }).then(function () {
-      (status.accounts || []).forEach(function (a) { if (a.name === account.name) a.note = note; });
+      // A new list, so that the name is masked at once (accountSecrets).
+      status.accounts = (status.accounts || []).map(function (a) {
+        if (a.name === account.name) a.note = note;
+        return a;
+      });
       return api("POST", API + "/refresh", { auth_index: account.auth_index }).then(function (data) {
         if (data.status) useStatus(data.status);
       }, function () { /* the name shows after the next poll */ }).then(function () { loadHistory(true); });
@@ -2324,6 +2601,7 @@
   // hovering.
   var chartGeom = null;
   var hoverSource = "";
+  var touchReading = null;
   var hoverListeners = [];
   // The row in the detail chart and its readings (readingsOf); hovering
   // either chart snaps to them (snapTime).
@@ -2939,9 +3217,12 @@
   function geometry(width, end) {
     var now = new Date(history.to).getTime() / 1000;
     var to = end || now, from = to - (now - new Date(history.from).getTime() / 1000);
-    var labelW = width < 640 ? 132 : 190, rightW = width < 640 ? 112 : 136;
+    // Stack the names and counters above narrow bands. Both charts then
+    // need only the margins for the y-axis and the values beside the line.
+    var stacked = width < 760;
+    var labelW = stacked ? 46 : 190, rightW = stacked ? 52 : 136;
     var plotW = width - labelW - rightW;
-    return { from: from, to: to, now: now, width: width, labelW: labelW, rightW: rightW, plotW: plotW,
+    return { from: from, to: to, now: now, width: width, stacked: stacked, labelW: labelW, rightW: rightW, plotW: plotW,
       x: function (t) { return labelW + (t - from) / (to - from) * plotW; },
       t: function (px) { return from + (px - labelW) / plotW * (to - from); } };
   }
@@ -3046,10 +3327,10 @@
   // tooltips mark an estimate and the detail chart draws it at 0.7 opacity. The
   // band of an inactive window ends at its last sample, and the rest is hatched
   // as missing data.
-  function drawBand(root, g, row, y0, limit) {
+  function drawBand(root, g, row, y0, limit, bandH) {
     var cursor = g.from, points = row.floor, inactive = row.inactive;
     runs(points, limit, inactive && points.length ? points[points.length - 1][0] : g.now).forEach(function (run) {
-      if (run.start > cursor + limit) hatchRect(root, g, cursor, run.start, y0, LANE);
+      if (run.start > cursor + limit) hatchRect(root, g, cursor, run.start, y0, bandH);
       cursor = run.end;
       var segments = [];
       run.pts.forEach(function (p, i) {
@@ -3061,10 +3342,10 @@
       segments.forEach(function (seg) {
         if (seg.end <= g.from) return;
         var x0 = Math.round(g.x(seg.start)), x1 = Math.max(x0 + 1, Math.round(g.x(seg.end)));
-        levelRect(root, { x: x0, y: y0, width: x1 - x0, height: LANE, "fill-opacity": seg.level === "empty" ? 0.95 : 0.8, "shape-rendering": "crispEdges" }, seg.level);
+        levelRect(root, { x: x0, y: y0, width: x1 - x0, height: bandH, "fill-opacity": seg.level === "empty" ? 0.95 : 0.8, "shape-rendering": "crispEdges" }, seg.level);
       });
     });
-    hatchRect(root, g, inactive ? cursor : dataEnd(g, cursor, limit), g.to, y0, LANE);
+    hatchRect(root, g, inactive ? cursor : dataEnd(g, cursor, limit), g.to, y0, bandH);
   }
 
   function ignitionEvents(g) {
@@ -3082,9 +3363,19 @@
   }
 
   function placeTip(tip, box, g, t, top) {
-    var scale = box.clientWidth / g.width, left = g.x(t) * scale + 14;
-    if (left + 280 > box.clientWidth) left = g.x(t) * scale - 294;
-    tip.style.left = Math.max(0, left) + "px";
+    var width = box.clientWidth, x = g.x(t) * width / g.width;
+    var room = width - tip.offsetWidth, left = x + 14;
+    if (left > room) left = x - 14 - tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(room, left)) + "px";
+    // On a phone the tooltip may fit on neither side of the crosshair.
+    if (hoverSource === "detail") {
+      var rect = box.getBoundingClientRect(), h = tip.offsetHeight;
+      if (left < 0) top = rect.top >= h ? -h : rect.height;
+      // During a redraw the plot may have scrolled out of view. Keep its
+      // tooltip with it instead of floating over another section.
+      var visible = Math.max(0, Math.min(window.innerHeight - h, rect.top + top));
+      top = Math.max(-h, Math.min(rect.height, visible - rect.top));
+    }
     tip.style.top = top + "px";
   }
 
@@ -3105,27 +3396,31 @@
   // Overview: one band per row on a shared time axis, the ignition lane
   // below, and a crosshair shared with the detail chart.
   function renderOverview(rows, box, end) {
-    var g = chartGeom = geometry(Math.max(480, box.clientWidth || 800), end);
+    var g = chartGeom = geometry(Math.max(260, box.clientWidth || 800), end);
     var limit = gapLimit();
     var flat = [];
     rows.forEach(function (r) {
       flat.push({ row: r, depth: 0 });
       if (r.children && chartExpanded[r.id]) r.children.forEach(function (c) { flat.push({ row: c, depth: 1 }); });
     });
-    var height = AXIS_H + flat.length * (LANE + LANE_GAP) + EVENT_H + 6;
+    var bandH = g.stacked ? 13 : LANE, above = g.stacked ? 22 : 0;
+    var rx = g.stacked ? g.width - 124 : g.width - g.rightW + 14;
+    var rowH = g.stacked ? 44 : LANE + LANE_GAP;
+    var ey = AXIS_H + flat.length * rowH + 4;
+    var height = ey + above + EVENT_H + 2;
     var root = svg("svg", { viewBox: "0 0 " + g.width + " " + height, role: "img", "aria-label": translate("overview_aria") });
     hatchPattern(root);
     var ticks = chartTicks(g);
     ticks.list.forEach(function (t) {
       root.appendChild(svgText({ x: g.x(t), y: 13, "text-anchor": "middle", "font-size": 11, fill: cssVar("--text-tertiary") }, ticks.label(t)));
-      root.appendChild(svg("line", { x1: g.x(t), x2: g.x(t), y1: AXIS_H - 4, y2: height - 4, stroke: cssVar("--border-color"), "stroke-dasharray": "2 4" }));
+      if (!g.stacked) root.appendChild(svg("line", { x1: g.x(t), x2: g.x(t), y1: AXIS_H - 4, y2: height - 4, stroke: cssVar("--border-color"), "stroke-dasharray": "2 4" }));
     });
     var rowY = {}, textWidth = textMeasure();
     flat.forEach(function (f, i) {
-      var r = f.row, y0 = AXIS_H + i * (LANE + LANE_GAP);
+      var r = f.row, y0 = AXIS_H + i * rowH;
       rowY[r.id] = y0;
       var selected = chartSelected === r.id;
-      if (selected) root.appendChild(svg("rect", { x: 0, y: y0 - 3, width: g.width, height: LANE + 6, rx: 6, fill: cssVar("--chart-select") }));
+      if (selected) root.appendChild(svg("rect", { x: 0, y: y0 - 3, width: g.width, height: rowH, rx: 6, fill: cssVar("--chart-select") }));
       // The triangle of a pooled row sits at the left edge; the names of all
       // rows line up after it, and the accounts of an expanded total one
       // step further in.
@@ -3135,14 +3430,13 @@
       // room for its account count after the name.
       var size = f.depth ? 12 : 13, measure = function (text) { return textWidth(text, size, 600); };
       var count = r.children ? "×" + r.children.length : "", countW = count ? textWidth(count, 11, 400) + 6 : 0;
-      var room = g.labelW - nameX - 6 - countW;
+      var room = (g.stacked ? rx : g.labelW) - nameX - 6 - countW;
       var name = f.depth ? fitName(r.sub, "", room, "", measure) : fitName(r.name, r.prefix, room, r.short, measure);
       root.appendChild(svgSensitive(svgText({ x: nameX, y: y0 + 15, "font-size": f.depth ? 12 : 13, "font-weight": f.depth ? 400 : 600,
         fill: cssVar(f.depth ? "--text-secondary" : "--text-primary"), "class": "row-name" }, name), f.depth || hasSecret(f.depth ? r.sub : r.name)));
       if (count) root.appendChild(svgText({ x: nameX + measure(name) + 6, y: y0 + 15, "font-size": 11, fill: cssVar("--text-tertiary") }, count));
-      root.appendChild(svg("rect", { x: g.labelW, y: y0, width: g.plotW, height: LANE, rx: 4, fill: cssVar("--chart-lane") }));
-      drawBand(root, g, r, y0, limit);
-      var rx = g.width - g.rightW + 14;
+      root.appendChild(svg("rect", { x: g.labelW, y: y0 + above, width: g.plotW, height: bandH, rx: 4, fill: cssVar("--chart-lane") }));
+      drawBand(root, g, r, y0 + above, limit, bandH);
       if (r.inactive) {
         root.appendChild(svgText({ x: rx, y: y0 + 15, "font-size": 12, fill: cssVar("--text-tertiary"), "class": "row-name" }, translate("inactive")));
       } else {
@@ -3151,7 +3445,7 @@
       }
       if (r.reset && !r.inactive) root.appendChild(svgText({ x: g.width - 2, y: y0 + 15, "font-size": 11, "text-anchor": "end", fill: cssVar("--text-tertiary") },
         "↻" + fmtCountdown(r.reset * 1000 - Date.now())));
-      var hit = svg("rect", { x: 0, y: y0 - 3, width: g.width, height: LANE + 6, fill: "transparent", style: "cursor:pointer" });
+      var hit = svg("rect", { x: 0, y: y0 - 3, width: g.width, height: rowH, fill: "transparent", style: "cursor:pointer" });
       hit.addEventListener("click", function () {
         if (r.children && chartSelected === r.id) {
           chartExpanded[r.id] = !chartExpanded[r.id];
@@ -3165,7 +3459,7 @@
       // The triangle selects its row and expands or collapses it in one
       // click. Its area lies over the row's, so a click reaches only one.
       if (r.children) {
-        var toggle = svg("rect", { x: 0, y: y0 - 3, width: TOGGLE_W, height: LANE + 6, fill: "transparent", style: "cursor:pointer" });
+        var toggle = svg("rect", { x: 0, y: y0 - 3, width: g.stacked ? 36 : TOGGLE_W, height: rowH, fill: "transparent", style: "cursor:pointer" });
         toggle.addEventListener("click", function () {
           chartExpanded[r.id] = !chartExpanded[r.id];
           saveGroupExpanded(r.id);
@@ -3178,7 +3472,7 @@
     });
 
     // Ignitions at the same moment merge into one mark with a count.
-    var ey = AXIS_H + flat.length * (LANE + LANE_GAP) + 4, cy = ey + 9;
+    var cy = ey + above + 9;
     root.appendChild(svgText({ x: 4, y: ey + 13, "font-size": 12, fill: cssVar("--text-tertiary"), "class": "row-name" }, translate("ignition_lane")));
     root.appendChild(svg("line", { x1: g.labelW, x2: g.labelW + g.plotW, y1: cy, y2: cy, stroke: cssVar("--border-color") }));
     var events = ignitionEvents(g), clusters = [];
@@ -3197,7 +3491,7 @@
     var failed = events.filter(function (ev) { return ev.failed; }).length;
     root.appendChild(svgText({ x: g.width - 2, y: ey + 13, "font-size": 11, "text-anchor": "end", fill: cssVar(failed ? "--viz-failure" : "--text-tertiary") },
       translate("lane_ok", events.length - failed) + (failed ? translate("lane_failed", failed) : "")));
-    var eventHit = svg("rect", { x: g.labelW, y: ey - 2, width: g.plotW, height: 22, fill: "transparent" });
+    var eventHit = svg("rect", { x: g.labelW, y: ey + above - 2, width: g.plotW, height: 22, fill: "transparent" });
     eventHit.addEventListener("pointermove", function (e) { hoverAt(e, root, null, "overview"); });
     root.appendChild(eventHit);
 
@@ -3237,7 +3531,7 @@
       });
       tip.hidden = false;
       var scale = box.clientWidth / g.width;
-      placeTip(tip, box, g, t, ((rowY[rowId] != null ? rowY[rowId] : ey) + 28) * scale);
+      placeTip(tip, box, g, t, (rowY[rowId] != null ? rowY[rowId] + rowH : ey + above + EVENT_H) * scale);
     });
   }
 
@@ -3732,8 +4026,10 @@
     if (row.inactive) head.appendChild(badge("muted", translate("inactive")));
     head.appendChild(el("span", { class: "muted" + (group ? "" : " " + SENSITIVE), text: group ? translate("pooled_note", row.children.length) : row.sub }));
     head.appendChild(el("span", { class: "detail-tools" }, [maskButton(), snapshotButton("snapshot_detail", function () { return [$("chart-detail-wrap")]; })]));
+    var stats = el("div", { class: "detail-stats" });
+    head.appendChild(stats);
     if (row.inactive) {
-      head.appendChild(el("span", { class: "detail-stat" }, [document.createTextNode(translate("stat_last")),
+      stats.appendChild(el("span", { class: "detail-stat" }, [document.createTextNode(translate("stat_last")),
         el("strong", { text: pct(row.last) + (row.lastAt != null ? " · " + fmtDateTime(unixDate(row.lastAt)) : "") })]));
     }
     // The difference from the even pace: green with more left than the pace
@@ -3742,7 +4038,7 @@
     (row.inactive ? [] : [[translate(group ? "stat_total" : "stat_current"), pct(row.last)], [translate("stat_pace"), pct(pace)],
       [translate("stat_diff"), fmtDiff(diff), diff > 0 ? "ahead" : diff < 0 ? "behind" : ""],
       [translate("stat_to_reset"), row.reset ? fmtCountdown(row.reset * 1000 - Date.now()) : "—"]]).forEach(function (stat) {
-      head.appendChild(el("span", { class: "detail-stat" }, [document.createTextNode(stat[0]), el("strong", { class: stat[2] || null, text: stat[1] })]));
+      stats.appendChild(el("span", { class: "detail-stat" }, [document.createTextNode(stat[0]), el("strong", { class: stat[2] || null, text: stat[1] })]));
     });
 
     var H = 206, top = 22, bottom = 24, plotH = H - top - bottom;
@@ -3935,9 +4231,17 @@
     root.appendChild(dot);
     var hit = svg("rect", { x: g.labelW, y: top, width: g.plotW, height: plotH, fill: "transparent", tabindex: "0",
       "aria-label": translate("detail_keys") });
+    // A touch pointer leaves on release. Keep its reading until another
+    // tap. Let the browser take vertical scrolling and pinch zoom.
+    hit.addEventListener("pointerdown", function (e) {
+      if (e.pointerType !== "touch") return;
+      e.preventDefault(); // Mouse focus would replace this time with the last sample.
+      hoverAt(e, root, row.id, "detail");
+    });
     hit.addEventListener("pointermove", function (e) { hoverAt(e, root, row.id, "detail"); });
+    hit.addEventListener("pointercancel", function () { setHover(null); });
     root.appendChild(hit);
-    root.addEventListener("pointerleave", function () { setHover(null); });
+    root.addEventListener("pointerleave", function (e) { if (e.pointerType !== "touch") setHover(null); });
     box.appendChild(root);
     var tip = el("div", { class: "tooltip", hidden: true });
     box.appendChild(tip);
@@ -4027,9 +4331,8 @@
   // The detail chart's heading goes, as a column (.side), into the blank
   // left of the plot that lines the plot up with the overview; the plot
   // stays where it is. The y-axis labels keep the right SIDE_GAP pixels of
-  // the blank. Where the blank is too narrow, in a chart below 640 pixels
-  // wide (labelW 132), or too short for the heading, such as with a long
-  // name, the heading stays above the chart.
+  // the blank. With stacked bands, or a heading taller than the chart,
+  // the heading stays above the chart.
   var SIDE_GAP = 46;
   function placeDetailHead(wrap, head, box, g) {
     wrap.classList.remove("side");
@@ -4042,9 +4345,11 @@
   function hoverAt(e, root, rowId, source) {
     var rect = root.getBoundingClientRect();
     var t = chartGeom.t((e.clientX - rect.left) / rect.width * chartGeom.width);
-    if (t < chartGeom.from || t > chartGeom.to) { setHover(null); return; }
+    var touch = source === "detail" && e.pointerType === "touch";
+    if (touch) t = Math.max(chartGeom.from, Math.min(chartGeom.to, t));
+    else if (t < chartGeom.from || t > chartGeom.to) { setHover(null); return; }
     hoverSource = source;
-    setHover(snapTime(t), rowId);
+    setHover(snapTime(t), rowId, touch);
   }
 
   // The nearest reading of the detail row (readingsOf), so the crosshair
@@ -4094,7 +4399,8 @@
     return end - start;
   }
 
-  function setHover(t, rowId) {
+  function setHover(t, rowId, touch) {
+    touchReading = touch ? { t: t, row: rowId, window: historyWindow, range: historyRange } : null;
     hoverListeners.forEach(function (fn) { fn(t, rowId); });
   }
 
@@ -4156,6 +4462,8 @@
     overview.classList.toggle("loading", historyLoading !== "" && historyLoading !== historyKey(historyWindow, historyRange));
     clear(overview); clear(head); clear(detail);
     clear($("chart-table"));
+    var reading = touchReading;
+    touchReading = null;
     hoverListeners = [];
     snapPoints = [];
     snapRow = null;
@@ -4177,6 +4485,13 @@
     placeDetailHead($("chart-detail-wrap"), head, detail, chartGeom);
     renderChartTable(rows);
     $("legend-projection").textContent = translate("legend_projection_" + historyWindow);
+    // A touch reading can outlive its SVG. Rebuild it from the new data
+    // at the same time, never from the old tooltip or its pixel position.
+    if (reading && reading.row === selected.id && reading.window === historyWindow && reading.range === historyRange &&
+        reading.t >= chartGeom.from && reading.t <= chartGeom.to) {
+      hoverSource = "detail";
+      setHover(reading.t, reading.row, true);
+    }
   }
 
   // The buttons are rebuilt only when the window or the language changes;
@@ -5150,20 +5465,23 @@
       }
       if (input.value === "") {
         // An emptied field shows the saved value again, which ends a
-        // failure of its item; that of the thresholds, which save
-        // together, once the other two hold saved values in order.
+        // failure of its item. The thresholds save together, so a change
+        // of another one that this field held back goes on below: it
+        // saves, or the failure says what holds it back now.
         fillInput(input, effectiveConfig());
         input.settingsDirty = false;
         var entry = host && host.saveEntries && host.saveEntries.get(saveItemKey(input));
-        var others = THRESHOLDS.indexOf(top) < 0 || thresholdsInOrder() && !invalidThreshold() &&
-          THRESHOLDS.every(function (name) { return !$("settings").elements[name].settingsDirty; });
-        if (entry && entry.failure && others) {
-          entry.owner = null;
-          entry.failure = null;
-          entry.state = "";
-          renderSaveState(host);
+        var others = THRESHOLDS.indexOf(top) >= 0 &&
+          THRESHOLDS.some(function (name) { return $("settings").elements[name].settingsDirty; });
+        if (!others) {
+          if (entry && entry.failure) {
+            entry.owner = null;
+            entry.failure = null;
+            entry.state = "";
+            renderSaveState(host);
+          }
+          return;
         }
-        return;
       }
     }
     if (THRESHOLDS.indexOf(top) >= 0) {
@@ -5829,6 +6147,7 @@
     pressSegment("view-buttons", settings ? "settings" : "quota", bounce);
     try { localStorage.setItem(VIEW_STORE, settings ? "settings" : "quota"); } catch (err) {}
     if (!settings && history && status) renderChart();
+    if (!settings && contentReady) updateResets();
   }
   $("view-buttons").addEventListener("click", function (e) {
     var button = e.target.closest(".seg");
@@ -5845,6 +6164,21 @@
       e.target.blur();
     }
   });
+  $("reset-filter").addEventListener("click", function (e) {
+    var button = e.target.closest(".seg");
+    if (!button || button.getAttribute("aria-pressed") === "true") return;
+    resetFilter = button.getAttribute("data-value");
+    pressSegment("reset-filter", resetFilter, true);
+    resetLimit = 5;
+    updateResets();
+  });
+  $("reset-more").addEventListener("click", function () {
+    if (this.getAttribute("aria-disabled") === "true") return;
+    resetLimit += 10;
+    updateResets();
+  });
+  $("reset-collapse").addEventListener("click", function () { resetLimit = 5; updateResets(); });
+  document.addEventListener("visibilitychange", updateResets);
   $("events-more").addEventListener("click", function () { eventsExpanded = !eventsExpanded; renderEvents(); });
   $("events-5h").addEventListener("change", function (e) {
     showFiveHourResets = e.target.checked;
@@ -5892,6 +6226,9 @@
     renderChart();
   });
   renderRangeButtons();
+  document.addEventListener("pointerdown", function (e) {
+    if (hoverSource === "detail" && !e.target.matches("#chart-detail rect[tabindex]")) setHover(null);
+  });
   chartCard.addEventListener("pointerenter", function () { chartPointer = true; });
   chartCard.addEventListener("pointerleave", function () {
     chartPointer = false;

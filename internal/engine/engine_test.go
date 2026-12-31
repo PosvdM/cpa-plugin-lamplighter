@@ -56,6 +56,12 @@ func (f *fakeHost) ModelExecuteStream(req pluginapi.HostModelExecutionRequest) (
 }
 
 func (f *fakeHost) ModelStreamRead(string) (pluginapi.HostModelStreamReadResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.executed[len(f.executed)-1].ExitProtocol == "openai" {
+		// CPA sends chat chunks without SSE framing.
+		return pluginapi.HostModelStreamReadResponse{Payload: []byte(`{"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}`), Done: true}, nil
+	}
 	return pluginapi.HostModelStreamReadResponse{Payload: []byte("data: [DONE]\n\n"), Done: true}, nil
 }
 
@@ -803,15 +809,15 @@ func TestHistoryStartsWithTheLastSampleBeforeTheSpan(t *testing.T) {
 		sample("a", from.Add(-2*time.Minute), 70),
 		sample("a", from.Add(3*time.Minute), 60),
 		sample("a", from.Add(30*time.Minute), 50),
-		// A series without samples in the span is not returned.
+		// A series without samples in the span has this one alone.
 		sample("b", from.Add(-time.Minute), 40),
 	); err != nil {
 		t.Fatal(err)
 	}
 	got := pointsOf(time.Hour)
 	want := []int64{from.Add(-2 * time.Minute).Unix(), from.Add(3 * time.Minute).Unix(), from.Add(30 * time.Minute).Unix()}
-	if !slices.Equal(got["a"], want) || len(got) != 1 {
-		t.Fatalf("1h points %v, want a: %v", got, want)
+	if !slices.Equal(got["a"], want) || !slices.Equal(got["b"], []int64{from.Add(-time.Minute).Unix()}) || len(got) != 2 {
+		t.Fatalf("1h points %v, want a: %v, b: the sample before the span", got, want)
 	}
 
 	// In a bucketed span the sample before it stays its own point, although

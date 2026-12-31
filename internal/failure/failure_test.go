@@ -142,12 +142,39 @@ func TestDiagnoseNormalizedStreamSuspension(t *testing.T) {
 	if d := Diagnose(err); d.Reason != ReasonSuspended || d.Code != "TOS_VIOLATION" || d.AppealURL != "https://forms.gle/abc" || d.Summary != "ignition provider stream error" {
 		t.Fatalf("%+v", d)
 	}
-	phrase := &host.Error{Code: "provider_stream_error", Status: 403, Message: "ignition provider stream error: " + SuspendedPhrase("This service has been disabled in this account.")}
+	phrase := &host.Error{Code: "provider_stream_error", Status: 403, Message: "ignition provider stream error: " + SuspendedPhrase("Your account has been disabled.")}
 	if d := Diagnose(phrase); d.Reason != ReasonSuspended || d.Code != "" {
 		t.Fatalf("%+v", d)
 	}
 	if d := Diagnose(&host.Error{Code: "permission_denied", Status: 403, Message: "ignition provider stream error"}); d.Reason != "" {
 		t.Fatalf("%+v", d)
+	}
+}
+
+// "disabled in this account" can concern a single model: alone it is a
+// refused model, and a suspension only with evidence of one.
+func TestDisabledInAccountNeedsEvidenceOfSuspension(t *testing.T) {
+	for _, tc := range []struct {
+		status        int
+		body          string
+		reason        string
+		modelDisabled bool
+	}{
+		{403, `{"error":{"code":403,"message":"Model x is disabled in this account.","status":"PERMISSION_DENIED"}}`, "", true},
+		{400, `{"error":{"code":400,"message":"This service has been disabled in this account.","status":"FAILED_PRECONDITION"}}`, "", true},
+		{404, `{"error":{"message":"Model x is Disabled in this Account."}}`, "", true},
+		{403, `{"error":{"message":"The caller does not have permission"}}`, "", false},
+		{503, `{"error":{"message":"Model x is disabled in this account."}}`, "", false},
+		{401, `{"error":{"message":"Model x is disabled in this account."}}`, ReasonAuth, false},
+		{429, `{"error":{"message":"Model x is disabled in this account."}}`, ReasonRateLimited, false},
+		{403, `{"error":{"message":"This service has been disabled in this account.","details":[{"reason":"TOS_VIOLATION"}]}}`, ReasonSuspended, false},
+		{403, `{"error":{"message":"This service has been disabled in this account for violation of Terms of Service."}}`, ReasonSuspended, false},
+		{403, `{"error":{"message":"Your account has been suspended; everything is disabled in this account."}}`, ReasonSuspended, false},
+	} {
+		err := fmt.Errorf("wrapped: %w", &host.Error{Code: "gateway_http_error", Message: tc.body, Status: tc.status})
+		if d := Diagnose(err); d.Reason != tc.reason || ModelDisabled(err) != tc.modelDisabled {
+			t.Errorf("%d %s: reason %q, model disabled %v", tc.status, tc.body, d.Reason, ModelDisabled(err))
+		}
 	}
 }
 

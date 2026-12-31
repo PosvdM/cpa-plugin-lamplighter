@@ -241,9 +241,11 @@ type ResetFeedState struct {
 
 // State is the content of state.json.
 type State struct {
-	Version   int                     `json:"version"`
-	Groups    map[string]*GroupState  `json:"groups"`
-	Scheduler map[string]*TargetState `json:"scheduler"`
+	// AbsentSince 记录自哪次成功列出账号起不再包含该 auth_index（Unix 秒）。
+	AbsentSince map[string]int64        `json:"absent_since,omitempty"`
+	Version     int                     `json:"version"`
+	Groups      map[string]*GroupState  `json:"groups"`
+	Scheduler   map[string]*TargetState `json:"scheduler"`
 	// CodexReset is of Did Codex Reset, AgyReset of Agy Reset.
 	CodexReset *ResetFeedState `json:"codex_reset_updates,omitempty"`
 	AgyReset   *ResetFeedState `json:"agy_reset_updates,omitempty"`
@@ -297,9 +299,10 @@ type CredentialState struct {
 	Notified bool   `json:"notified,omitempty"`
 	// QueryReason, QuerySince and QueryCount count the quota queries in a
 	// row that failed with a credential problem not confirmed yet.
-	QueryReason string `json:"query_reason,omitempty"`
-	QuerySince  int64  `json:"query_since,omitempty"`
-	QueryCount  int    `json:"query_count,omitempty"`
+	QueryFingerprint string `json:"query_fingerprint,omitempty"`
+	QueryReason      string `json:"query_reason,omitempty"`
+	QuerySince       int64  `json:"query_since,omitempty"`
+	QueryCount       int    `json:"query_count,omitempty"`
 }
 
 // Credential returns the credential state of authIndex, creating it when

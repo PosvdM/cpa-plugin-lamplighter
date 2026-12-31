@@ -341,7 +341,7 @@ func TestStreamCaptureErrors(t *testing.T) {
 func TestStreamErrorKeepsSuspension(t *testing.T) {
 	google := `{"code":403,"message":"SECRET This service has been disabled in this account for violation of Terms of Service.","status":"PERMISSION_DENIED","details":[{"reason":"TOS_VIOLATION","metadata":{"appeal_url":"https://forms.gle/hGzM9MEUv2azZsrb9"}}]}`
 	openai := `{"message":"SECRET Your account has been deactivated.","type":"invalid_request_error","code":"account_deactivated"}`
-	phrase := `{"code":403,"message":"SECRET This service has been disabled in this account."}`
+	phrase := `{"code":403,"message":"SECRET This account has been disabled."}`
 	for _, tc := range []struct {
 		name, detail, code, appeal string
 	}{

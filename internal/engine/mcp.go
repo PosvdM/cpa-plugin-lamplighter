@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -254,7 +255,30 @@ type quotaWindowDTO struct {
 	Stale       bool       `json:"stale"`
 	Source      string     `json:"source"`
 }
+
+// suspensionNote tells how the suspended mark of an Antigravity account ends,
+// empty for any other account. It names the page's button only while the page
+// shows one: ignition is on and the account has an ignition target.
+func suspensionNote(s Status, a AccountStatus) string {
+	if a.Provider != "antigravity" || a.CredentialProblem != failure.ReasonSuspended {
+		return ""
+	}
+	hasButton := s.Config.Ignition.Enabled && slices.ContainsFunc(s.Targets, func(t TargetView) bool { return t.AuthIndex == a.AuthIndex })
+	switch {
+	case !a.CredentialBlocked && a.CredentialIgnited:
+		return "The sign-in changed. The suspension flag no longer blocks scheduled ignition. A successful ignition will clear it."
+	case !a.CredentialBlocked:
+		return "The sign-in changed. The suspension flag no longer blocks scheduled ignition. The next successful quota query will clear it."
+	case !a.CredentialIgnited:
+		return "A quota query found this suspension. After the suspension is lifted, the next successful quota query clears this flag."
+	case hasButton:
+		return "An ignition confirmed this suspension. After the suspension is lifted, a successful manual ignition on the Lamplighter page clears this flag. Refreshing quota alone does not."
+	}
+	return "An ignition confirmed this suspension. After the suspension is lifted, only a successful ignition clears this flag; refreshing quota alone does not. The Lamplighter page offers manual ignition once automatic ignition is on and a quota group with a 5-hour window is selected for it."
+}
+
 type quotaAccountDTO struct {
+	SuspensionNote    string           `json:"suspension_note,omitempty"`
 	Account           string           `json:"account"`
 	Plan              string           `json:"plan"`
 	Weight            float64          `json:"weight"`
@@ -329,7 +353,10 @@ func (b *MCPBackend) listContext(ctx context.Context, args map[string]string) (a
 	// the current cycle: the history is read from the earliest start of
 	// such a cycle, in buckets that keep the series within the limit of
 	// store.History.QuerySampled.
-	fitted := map[string]bool{}
+	// fitted holds, by window, when the status observed it: a later sample
+	// is not of this snapshot, and in the bucket of an earlier one it would
+	// replace a sample the forecast needs.
+	fitted := map[string]int64{}
 	var earliest time.Time
 	for _, account := range s.Accounts {
 		if _, ok := selected[account.AuthIndex]; !ok {
@@ -341,7 +368,7 @@ func (b *MCPBackend) listContext(ctx context.Context, args map[string]string) (a
 				if !ok || window.Kind == quota.KindFiveHour && !s.starts[group.Key][0] {
 					continue
 				}
-				fitted[group.Key+"|"+window.ID] = true
+				fitted[group.Key+"|"+window.ID] = window.ObservedAt.Unix()
 				if earliest.IsZero() || start.Before(earliest) {
 					earliest = start
 				}
@@ -358,7 +385,8 @@ func (b *MCPBackend) listContext(ctx context.Context, args map[string]string) (a
 		bucket := max(1, int64(math.Ceil(span.Seconds()*float64(len(fitted))/listSeriesBuckets)))
 		var history HistoryResponse
 		history, historyErr = e.historyContext(ctx, span, "", historyMode{bounded: true, bucket: bucket, noLead: true}, func(record store.Record) bool {
-			return fitted[record.Group+"|"+record.Window]
+			observed, ok := fitted[record.Group+"|"+record.Window]
+			return ok && record.Time <= observed
 		})
 		for _, series := range history.Series {
 			samples[series.Group+"|"+series.Window] = series.Points
@@ -418,7 +446,7 @@ func (b *MCPBackend) listContext(ctx context.Context, args map[string]string) (a
 				index = len(group.Accounts)
 				group.byAccount[a.AuthIndex] = index
 				group.Accounts = append(group.Accounts, quotaAccountDTO{Account: label, Plan: a.Plan, Weight: weight, Unavailable: a.Unavailable, CredentialInvalid: credentialInvalid(a),
-					Suspended: a.CredentialProblem == failure.ReasonSuspended, Error: safeQueryError(a), Cooldown: describeTime(a.CooldownUntil, s.Now), Windows: []quotaWindowDTO{}})
+					Suspended: a.CredentialProblem == failure.ReasonSuspended, SuspensionNote: suspensionNote(s, a), Error: safeQueryError(a), Cooldown: describeTime(a.CooldownUntil, s.Now), Windows: []quotaWindowDTO{}})
 			}
 			account := &group.Accounts[index]
 			if due := targets[g.Key].NextDue; !due.IsZero() && (group.next[a.AuthIndex].IsZero() || due.Before(group.next[a.AuthIndex])) {
@@ -458,7 +486,11 @@ func (b *MCPBackend) listContext(ctx context.Context, args map[string]string) (a
 			}
 		}
 		if !hasWindows {
-			withoutWindows = append(withoutWindows, map[string]any{"account": label, "provider": a.Provider, "plan": a.Plan, "weight": weight, "unavailable": a.Unavailable, "credential_invalid": credentialInvalid(a), "account_suspended": a.CredentialProblem == failure.ReasonSuspended, "recent_error": safeQueryError(a)})
+			row := map[string]any{"account": label, "provider": a.Provider, "plan": a.Plan, "weight": weight, "unavailable": a.Unavailable, "credential_invalid": credentialInvalid(a), "account_suspended": a.CredentialProblem == failure.ReasonSuspended, "recent_error": safeQueryError(a)}
+			if note := suspensionNote(s, a); note != "" {
+				row["suspension_note"] = note
+			}
+			withoutWindows = append(withoutWindows, row)
 		}
 	}
 	for _, g := range groups {
@@ -791,13 +823,16 @@ func (b *MCPBackend) refresh(ctx context.Context, args map[string]string) (any, 
 		return map[string]any{"ok": false, "retry_after_seconds": seconds, "retry_at": describeTime(now.Add(time.Duration(seconds)*time.Second), now)}, nil
 	}
 	b.nextRefresh = now.Add(time.Minute)
+	commands, runDone := e.cmdCh, e.runDone
 	e.mu.Unlock()
 	b.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	cmd := command{kind: "refresh", arg: auth, reply: make(chan commandReply, 1)}
 	select {
-	case e.cmdCh <- cmd:
+	case commands <- cmd:
+	case <-runDone:
+		return nil, errors.New("Quota engine restarting")
 	case <-ctx.Done():
 		return nil, errors.New("Refresh wait timed out or was canceled")
 	case <-e.stopCh:
@@ -808,7 +843,7 @@ func (b *MCPBackend) refresh(ctx context.Context, args map[string]string) (any, 
 		if result.err != nil {
 			return nil, errors.New("Quota refresh failed; read list_quotas for per-account state")
 		}
-		return map[string]any{"ok": true, "as_of": describeTime(e.now(), e.now())}, nil
+		return map[string]any{"ok": true, "as_of": describeTime(result.asOf, result.asOf)}, nil
 	case <-ctx.Done():
 		return nil, errors.New("Refresh wait timed out or was canceled; queued work may still complete")
 	case <-e.stopCh:

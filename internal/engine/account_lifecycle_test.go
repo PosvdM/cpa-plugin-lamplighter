@@ -12,6 +12,7 @@ import (
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/config"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/quota"
 	"github.com/PosvdM/cpa-plugin-lamplighter/internal/store"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 func TestStatusAccountOrderUsesCredentialFileNames(t *testing.T) {
@@ -171,5 +172,104 @@ func TestActiveWindowDisappearanceAndReturn(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The state of an account is kept while CPA lists it, disabled and
+// unmonitored ones included, and for absentRetention after it is gone.
+func TestRetireStateOfAccountsAbsentFromCPA(t *testing.T) {
+	c := &clock{t: slotDay(13, 0, 0, 0)}
+	dir := t.TempDir()
+	h := standardHost(c)
+	e, _ := newTestEngineIn(t, h, c, dir)
+	load := func() {
+		t.Helper()
+		if _, err := e.loadCreds(e.config()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const gone = "a1b2c3"
+	const group = "codex:" + gone + ":codex:main"
+	for _, index := range []string{gone, "5", "3"} {
+		e.state.PlanFor(index).Plan = "old"
+		e.state.Credential(index).Reason = "suspended"
+		e.state.CooldownNotice(index, c.t.Unix())
+	}
+	e.state.Group(group).Label = "old"
+	e.state.Target(group).LastModel = "old"
+	e.state.Group("unknown").Label = "old"
+	e.dirty = true
+	cfg := e.config()
+	cfg.Providers["claude"] = config.Provider{Monitor: false}
+	e.Configure(cfg, nil)
+	load()
+	c.add(39 * 24 * time.Hour)
+	h.auths = append(h.auths, pluginapi.HostAuthFileEntry{AuthIndex: gone, Provider: "codex", Disabled: true})
+	load()
+	c.add(2 * 24 * time.Hour)
+	h.auths = h.auths[:len(h.auths)-1]
+	load()
+	e.saveState()
+	e, _ = newTestEngineIn(t, h, c, dir)
+	c.add(39 * 24 * time.Hour)
+	load()
+	if e.state.Groups[group] == nil || e.state.Plans[gone] == nil {
+		t.Fatal("removed state after a temporary absence")
+	}
+	c.add(2 * 24 * time.Hour)
+	load()
+	if e.state.Groups[group] != nil || e.state.Scheduler[group] != nil || e.state.Plans[gone] != nil || e.state.Credentials[gone] != nil || e.state.CooldownNotices[gone] != 0 ||
+		len(e.state.AbsentSince) != 0 || e.credProblems[gone].reason != "" || e.plans[gone] != "" || !e.dirty {
+		t.Fatalf("state not retired: %+v", e.state)
+	}
+	for _, index := range []string{"5", "3"} {
+		if e.state.Plans[index] == nil || e.state.Credentials[index] == nil || e.state.CooldownNotices[index] == 0 {
+			t.Errorf("removed disabled or unmonitored account %s", index)
+		}
+	}
+	if e.state.Groups["unknown"] == nil {
+		t.Error("removed a group of unknown account")
+	}
+}
+
+// A cooldown notice alone is retired like the rest of the state, across a
+// restart, and stays for an account CPA still lists.
+func TestRetireCooldownNoticeWithoutOtherState(t *testing.T) {
+	c := &clock{t: slotDay(13, 0, 0, 0)}
+	dir := t.TempDir()
+	h := standardHost(c)
+	e, _ := newTestEngineIn(t, h, c, dir)
+	load := func() {
+		t.Helper()
+		if _, err := e.loadCreds(e.config()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const gone, listed = "a1b2c3", "5"
+	e.state.CooldownNotice(gone, 100)
+	e.state.CooldownNotice(listed, 200)
+	load()
+	if _, ok := e.state.AbsentSince[listed]; ok || e.state.AbsentSince[gone] != c.t.Unix() || !e.dirty {
+		t.Fatalf("absent since %v", e.state.AbsentSince)
+	}
+	e.saveState()
+	e, _ = newTestEngineIn(t, h, c, dir)
+	c.add(absentRetention - time.Second)
+	load()
+	if e.state.CooldownNotices[gone] != 100 {
+		t.Fatal("removed the notice before the retention ended")
+	}
+	c.add(time.Second)
+	load()
+	if _, ok := e.state.CooldownNotices[gone]; ok || len(e.state.AbsentSince) != 0 || !e.dirty {
+		t.Fatalf("notice not retired: %+v", e.state)
+	}
+	if e.state.CooldownNotices[listed] != 200 {
+		t.Fatal("removed the notice of a listed account")
+	}
+	e.saveState()
+	e, _ = newTestEngineIn(t, h, c, dir)
+	if _, ok := e.state.CooldownNotices[gone]; ok || e.state.CooldownNotices[listed] != 200 {
+		t.Fatalf("notices after a restart: %v", e.state.CooldownNotices)
 	}
 }

@@ -345,7 +345,7 @@ test("an older confirmation cannot replace a more recent save's progress", () =>
   assert.equal(heading.textContent, "B waiting");
 });
 
-test("account cards keep only identity in the heading and place actions after the footer plan", () => {
+test("account cards put the plan by the identity and keep footer actions out of screenshots", () => {
   const cards = saveNode("DIV");
   const element = (tag, attrs = {}, children = []) => {
     const node = saveNode(tag.toUpperCase(), attrs);
@@ -353,7 +353,7 @@ test("account cards keep only identity in the heading and place actions after th
     children.filter(Boolean).forEach(child => node.appendChild(child));
     return node;
   };
-  const ctx = context(["renderAccounts", "hiddenGroups", "groupHidden"], {
+  const ctx = context(["renderAccounts", "suspensionNote", "hiddenGroups", "groupHidden"], {
     actions: {},
     accountDrag: null, accountsBehind: false, SENSITIVE: "account-sensitive",
     status: { accounts: [
@@ -371,20 +371,41 @@ test("account cards keep only identity in the heading and place actions after th
   assert.equal(cards.children.length, 2);
   cards.children.forEach((card, i) => {
     const heading = card.children[0], footer = card.children.at(-1);
-    assert.equal(heading.children.length, 2);
+    assert.equal(heading.children.length, i ? 2 : 3);
+    if (!i) {
+      assert.equal(heading.children[2].textContent, "Pro");
+      assert.equal(heading.children[2].attrs.title, "Pro");
+    }
     assert.ok(heading.children.every(node => node.tagName === "SPAN"));
     assert.match(heading.children[0].attrs.class, /type-badge/);
+    assert.equal(heading.children[0].children[0].attrs.class, "type-badge-label");
+    assert.equal(heading.children[0].children[0].attrs.title, i ? "GPT#second" : "GPT#first");
     assert.match(heading.children[1].attrs.class, /account-email account-sensitive/);
+    assert.equal(heading.children[1].attrs.title, i ? "second@example.com" : "first@example.com");
     assert.match(heading.children[0].children.at(-1).attrs.class, /account-weight/);
-    assert.equal(footer.attrs.class, "account-head cell-note");
-    assert.equal(footer.children[0].textContent, i ? "" : "plan: Pro");
-    assert.equal(footer.children[1].textContent, "refresh");
-    assert.equal(footer.children[2].attrs["aria-label"], "snapshot_card");
-    footer.children.slice(1).forEach(button => {
+    const tools = footer.children[0];
+    assert.match(tools.attrs.class, /account-tools no-snapshot/);
+    assert.equal(tools.children[0].textContent, "refresh");
+    assert.equal(tools.children[1].attrs["aria-label"], "snapshot_card");
+    tools.children.forEach(button => {
       assert.equal(button.tagName, "BUTTON");
       assert.match(button.attrs.class, /no-snapshot/);
     });
   });
+  // Masked cards omit tooltips that would reveal account titles or emails.
+  ctx.masked = true;
+  ctx.renderAccounts();
+  cards.children.forEach((card, i) => {
+    const heading = card.children[0];
+    assert.equal(heading.children[0].children[0].attrs.title, null);
+    assert.equal(heading.children[1].attrs.title, null);
+    if (!i) assert.equal(heading.children[2].textContent, "Pro");
+  });
+  // All card widths keep the email on its own second row with single-line ellipsis.
+  const css = fs.readFileSync(path.join(__dirname, "page.css"), "utf8");
+  assert.match(css, /\.account-email \{[^}]*grid-row: 2;[^}]*grid-column: 1 \/ -1;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/);
+  const narrow = css.match(/@container \(max-width: 292px\) \{([^}]*\{[^}]*\}[^}]*)\}/);
+  assert.ok(narrow && !/\.account-(head|email|plan)|\.type-badge/.test(narrow[1]));
   assert.match(source, /copy.querySelectorAll\("\.no-snapshot,/);
 });
 
@@ -398,7 +419,7 @@ test("cards leave out hidden groups and groups without windows", () => {
   };
   const win = [{ id: "five-hour", kind: "5h" }];
   const retired = { key: "antigravity:1:old", label: "", source_label: "", windows: null };
-  const ctx = context(["renderAccounts", "hiddenGroups", "hiddenList", "groupHidden"], {
+  const ctx = context(["renderAccounts", "suspensionNote", "hiddenGroups", "hiddenList", "groupHidden"], {
     actions: {},
     accountDrag: null, accountsBehind: false, SENSITIVE: "account-sensitive",
     status: { config: { hidden_groups: ["antigravity|Claude / GPT"] }, accounts: [
@@ -994,6 +1015,110 @@ test("a total of an idle and a running account stays continuous", () => {
   assert.ok(total(now) > 90);
 });
 
+// ---- 第三方重置 ----
+
+function resetContext() {
+  const ctx = context(["resetRows", "resetOrder", "resetTime", "resetStamp", "parseTime", "offsetSeconds", "zoneSet", "shifted", "fmtDateTime", "fmtCountdown", "translate", "nextResetPage", "loadResetPage"], {
+    lang: "zh", status: { timezone: "Asia/Shanghai" }, pad: n => String(n).padStart(2, "0"), updateResets() {},
+  });
+  vm.runInContext(pageVar("I18N"), ctx);
+  return ctx;
+}
+
+test("重置排期按时间置顶，窗口结束后仍等站点确认，历史按时间倒序", () => {
+  const ctx = resetContext();
+  const start = "2026-12-31T08:00:00Z", end = "2027-01-01T08:00:00Z";
+  const feed = { source: "codex", pages: [{ items: [
+    { id: "old", state: "completed", start: "2025-12-31T08:00:00Z" },
+    { id: "new", state: "completed", announced: "2026-12-29T08:00:00Z" },
+    { id: "later", state: "pending", start: end, end, deadline: true },
+    { id: "soon", state: "pending", start, end },
+  ] }] };
+  const now = Date.parse(start) - 3600000;
+  const rows = ctx.resetRows(feed, now).sort(ctx.resetOrder);
+  assert.deepEqual(plain(rows.map(r => r.item.id)), ["soon", "later", "new", "old"]);
+  assert.deepEqual(plain(ctx.resetTime(rows[0], now)), { label: "12/31 16:00 ～ 2027/01/01 16:00", note: "距窗口开始 1h 00m" });
+  assert.equal(ctx.resetTime(rows[0], Date.parse(end) - 1).note, "距窗口结束 <1m");
+  assert.equal(ctx.resetTime(rows[1], now).label, "2027/01/01 16:00 前");
+  assert.equal(ctx.resetTime(rows[2], now).label, "12/29 16:00 发布");
+  assert.equal(ctx.resetTime(rows[3], now).label, "2025/12/31 16:00");
+  assert.deepEqual(plain(ctx.resetRows(feed, Date.parse(end)).map(r => r.state)), ["completed", "completed", "elapsed", "elapsed"]);
+  ctx.lang = "en";
+  ctx.status.timezone = "UTC";
+  assert.equal(ctx.resetTime(rows[1], now).label, "By 2027/01/01 08:00");
+});
+
+test("重置跨页按站内信号和排期去重，不合并不同模型的排期，也不占历史条数", () => {
+  const ctx = resetContext();
+  const first = { id: "a", state: "pending", schedule: "gemini", announced: "2026-12-30T08:00:00Z" };
+  const feed = { source: "agy", due: 2000, pages: [
+    { items: [first, { ...first, id: "b", announced: "2026-12-31T08:00:00Z" }, { id: "x", state: "completed" }] },
+    { items: [{ id: "x", state: "completed", version: 2 }, { ...first, id: "c", schedule: "other" }], more: true }
+  ] };
+  const rows = ctx.resetRows(feed, 1000);
+  assert.deepEqual(plain(rows.map(r => r.item.id)), ["b", "x", "c"]);
+  assert.equal(rows[1].item.version, 2);
+  assert.equal(ctx.nextResetPage(feed, rows, 1, 1000), 0);
+  assert.equal(ctx.nextResetPage(feed, rows, 5, 1000), 3);
+  feed.pages[1].more = false;
+  assert.equal(ctx.nextResetPage(feed, rows, 5, 1000), 0);
+  assert.equal(ctx.nextResetPage(feed, rows, 5, 2000), 1);
+});
+
+test("更新重置首屏时保留未变化的历史，首屏变化后重新分页，读取失败保留原有记录", async () => {
+  const ctx = resetContext();
+  const feed = { source: "codex", pages: [] };
+  let first = "a";
+  ctx.api = async (_, path) => ({ items: [{ id: path.endsWith("1") ? first : "b" }], more: true, fresh_for: 20 });
+  ctx.API = "api";
+  await ctx.loadResetPage(feed, 1);
+  assert.ok(feed.due > Date.now() && feed.due <= Date.now() + 20000);
+  await ctx.loadResetPage(feed, 2);
+  await ctx.loadResetPage(feed, 1);
+  assert.equal(feed.pages.length, 2);
+  first = "c";
+  await ctx.loadResetPage(feed, 1);
+  assert.equal(feed.pages.length, 1);
+  ctx.api = async () => { throw new Error("timeout"); };
+  await ctx.loadResetPage(feed, 1);
+  assert.equal(feed.failed, true);
+  assert.equal(feed.loading, false);
+  assert.equal(feed.pages[0].items[0].id, "c");
+  assert.deepEqual(plain(feed.previous.map(p => p.items[0].id)), ["a", "b"]);
+});
+
+test("重读已展开的重置历史时不逐页收缩，再次轮询保留重试按钮", () => {
+  const pages = ids => ids.map((id, i) => ({ items: [{ id, state: "completed" }], more: i === 0 }));
+  const feed = { source: "agy", site: "Agy Reset", pages: pages(["c"]), previous: pages(["a", "b"]), due: Infinity, loading: true };
+  const nodes = {};
+  const ctx = context(["updateResets", "resetRows", "resetOrder", "resetMessage", "nextResetPage", "parseTime"], {
+    contentReady: true, document: {}, keyAsked: () => false,
+    resetFeeds: [feed], resetLimit: 15, resetFilter: "all", resetDrawn: "", lang: "zh", status: {},
+    zoneKey: () => "UTC", shifted: d => d, translate: key => key, el: (tag, attrs, children) => ({ tag, attrs, children }),
+    $: id => nodes[id] ||= { appendChild(v) { this.nodes.push(v); }, setAttribute(k, v) { this[k] = v; }, querySelectorAll: () => [] },
+    clear: el => { el.nodes = []; }, appendReset: (body, row) => body.appendChild(row.item.id),
+  });
+  ctx.updateResets();
+  assert.deepEqual(nodes["reset-rows"].nodes, ["a", "b"]);
+  assert.equal(nodes["reset-more"].hidden, false);
+  assert.equal(nodes["reset-more"]["aria-disabled"], "true");
+  Object.assign(feed, { loading: false, failed: true, retry: Infinity });
+  ctx.updateResets();
+  const error = nodes["reset-message"].nodes[0];
+  assert.equal(error.children[1].tag, "button");
+  ctx.updateResets();
+  assert.equal(nodes["reset-message"].nodes[0], error);
+  ctx.resetMessage([feed], true, false);
+  assert.equal(nodes["reset-message"].nodes[0], error, "另一站点加载时保留重试按钮");
+  assert.equal(error.hidden, false);
+  assert.deepEqual(nodes["reset-rows"].nodes, ["a", "b"]);
+  Object.assign(feed, { failed: false, pages: pages(["c", "d"]) });
+  ctx.updateResets();
+  assert.deepEqual(nodes["reset-rows"].nodes, ["c", "d"]);
+  assert.equal(feed.previous, null);
+  assert.equal(error.hidden, true);
+});
+
 // ---- Events ----
 
 // A var statement of page.js, such as the NOTIFY_TRIGGERS table.
@@ -1042,6 +1167,26 @@ const T0 = Date.UTC(2026, 10, 16, 0, 0, 0) / 1000;
 function event(kind, at, fields = {}) {
   return { time: new Date((T0 + at) * 1000).toISOString(), kind, level: "info", ...fields };
 }
+
+test("event dates use the display zone and do not count towards the row limit", () => {
+  const children = [], list = { appendChild: node => children.push(node) }, more = {};
+  const ctx = eventContext({
+    $: id => ({ events: list, "events-more": more })[id], clear: () => { children.length = 0; },
+    badge: () => ({}), showFiveHourResets: false, EVENTS_MAX: 5, EVENTS_COLLAPSED: 2, eventsExpanded: false,
+    shifted: d => new Date(d.getTime() + 8 * 3600000), pad: n => String(n).padStart(2, "0"),
+  });
+  for (const name of ["renderEvents", "fmtDateTime"]) {
+    vm.runInContext(source.match(new RegExp("  function " + name + "\\([^]*?\\n  }"))[0], ctx);
+  }
+  ctx.status.events = [event("ignite", 30), event("ignite", -10), event("reset", -15, { params: { window: "five-hour", label: "5h", kind: "5h" } }), event("ignite", -28860)];
+  const lines = () => children.map(n => n.children[0].text);
+  ctx.renderEvents();
+  assert.equal(more.hidden, false);
+  assert.deepEqual(lines(), ["11/16", "08:00", "07:59"]);
+  ctx.eventsExpanded = true;
+  ctx.renderEvents();
+  assert.deepEqual(lines(), ["11/16", "08:00", "07:59", "11/15", "23:59"]);
+});
 
 test("a notification joins the row of the event it reports", () => {
   const ctx = eventContext();
@@ -1536,9 +1681,9 @@ test("the detail heading moves left of the plot only where it fits", () => {
   ctx.placeDetailHead(w, { offsetHeight: 180 }, box, { labelW: 190, width: 1000 });
   assert.ok(w.classes.has("side"));
   assert.equal(w.css["--detail-side"], "144px");
-  // Too narrow: the blank of a chart below 640 pixels.
+  // With stacked bands the left margin only fits the y-axis labels.
   w = wrap();
-  ctx.placeDetailHead(w, { offsetHeight: 100 }, { clientWidth: 600, offsetHeight: 206 }, { labelW: 132, width: 600 });
+  ctx.placeDetailHead(w, { offsetHeight: 100 }, { clientWidth: 600, offsetHeight: 206 }, { labelW: 46, width: 600 });
   assert.ok(!w.classes.has("side"));
   // Too tall, such as a long name over several lines.
   w = wrap();
@@ -1976,7 +2121,7 @@ test("time axis labels thin out to fit a narrow chart", () => {
   // Wide: one tick a day over 8 days.
   const wide = spacing(geometry(900, 8));
   assert.equal(wide.labels.length, 8);
-  // The narrowest overview (480 px, 248 px of plot): every other day.
+  // A narrow plot: every other day.
   const narrow = spacing(geometry(248, 8));
   assert.ok(narrow.gap >= 5 * 6.6 + 10, String(narrow.gap));
   assert.ok(narrow.labels.length <= 4 && narrow.labels.length >= 3, narrow.labels.join(" "));
@@ -2825,8 +2970,11 @@ test("the line ends at its estimate, such as full after a reset no reading has c
 test("the overview band looks the same where the row is estimated, and merges by level alone", () => {
   let rects = [];
   const ctx = lineContext(["drawBand", "dataEnd"], {
-    LANE: 22, quotaLevel: (v) => (v > 50 ? "high" : v > 0 ? "medium" : "empty"),
-    hatchRect: () => {}, levelRect: (root, attrs, level, extra) => rects.push([attrs.x, attrs["fill-opacity"], level, extra]),
+    quotaLevel: (v) => (v > 50 ? "high" : v > 0 ? "medium" : "empty"),
+    hatchRect: () => {}, levelRect: (root, attrs, level, extra) => {
+      assert.equal(attrs.height, 13);
+      rects.push([attrs.x, attrs["fill-opacity"], level, extra]);
+    },
   });
   const now = E0 + 3600, g = { from: E0, to: now, now, x: (t) => t - E0 };
   const every = (from, to, value) => { const out = []; for (let t = from; t <= to; t += 300) out.push([t, value, 0]); return out; };
@@ -2835,25 +2983,25 @@ test("the overview band looks the same where the row is estimated, and merges by
   // are one stretch of the same level, as opaque as a measured one.
   const row = lineRow(ctx, [[E0, 60, 0]].concat(every(E0 + 1800, now, 54)), [], now);
   assert.equal(ctx.rowAt(row, E0 + 900, E_LIMIT, "floor")[5], 2);
-  ctx.drawBand({}, g, row, 0, E_LIMIT);
+  ctx.drawBand({}, g, row, 0, E_LIMIT, 13);
   assert.deepEqual(plain(rects), [[0, 0.8, "high", null]]);
   // From 60% to 40% across the gap: the level changes within the
   // estimate, and the medium stretch runs on into the readings as one.
   rects = [];
-  ctx.drawBand({}, g, lineRow(ctx, [[E0, 60, 0]].concat(every(E0 + 1800, now, 40)), [], now), 0, E_LIMIT);
+  ctx.drawBand({}, g, lineRow(ctx, [[E0, 60, 0]].concat(every(E0 + 1800, now, 40)), [], now), 0, E_LIMIT, 13);
   assert.deepEqual(plain(rects.map((r) => [r[1], r[2]])), [[0.8, "high"], [0.8, "medium"]]);
   assert.ok(rects[1][0] > 0 && rects[1][0] < 1800, String(rects[1][0]));
   // An empty level estimated from its reading on keeps the opacity and
   // the stripes of an empty one (levelRect without a fourth argument).
   rects = [];
-  ctx.drawBand({}, g, lineRow(ctx, [[E0, 0, 0]], [], now), 0, E_LIMIT);
+  ctx.drawBand({}, g, lineRow(ctx, [[E0, 0, 0]], [], now), 0, E_LIMIT, 13);
   assert.deepEqual(plain(rects), [[0, 0.95, "empty", null]]);
   // A total where both accounts are estimated looks the same as where
   // one is measured.
   rects = [];
   const pair = totalRow(ctx, [lineRow(ctx, every(E0, E0 + 1800, 60), [], now), lineRow(ctx, [[E0, 80, 0]], [], now)]);
   assert.equal(ctx.rowAt(pair, E0 + 2700, E_LIMIT, "floor")[5], 2);
-  ctx.drawBand({}, g, pair, 0, E_LIMIT);
+  ctx.drawBand({}, g, pair, 0, E_LIMIT, 13);
   assert.deepEqual(plain(rects), [[0, 0.8, "high", null]]);
 });
 
@@ -3579,7 +3727,7 @@ test("a hidden quota group leaves its card block, and an account with only hidde
     return node;
   };
   const win = [{ id: "five-hour", kind: "5h" }];
-  const ctx = context(["renderAccounts", "hiddenGroups", "groupHidden"], {
+  const ctx = context(["renderAccounts", "suspensionNote", "hiddenGroups", "groupHidden"], {
     actions: {},
     accountDrag: null, accountsBehind: false, SENSITIVE: "account-sensitive",
     status: { ...HIDDEN, accounts: [
@@ -3738,7 +3886,7 @@ function hiddenChartContext(saved) {
     series({ group: "antigravity:5:cg", label: "Claude / GPT#b2", source_label: "Claude / GPT", auth_index: "5" }, 20),
   ] };
   const state = chartStateContext({ config: { remember_chart_filters: true, remember_chart_expanded: true }, expanded: ["antigravity|Claude / GPT"], ...saved }, {
-    status, history, chartSelected: "", hoverListeners: [], snapPoints: [], historyLoading: "", historyFailed: "",
+    status, history, chartSelected: "", touchReading: null, hoverListeners: [], snapPoints: [], historyLoading: "", historyFailed: "",
     historyWindow: "5h", historyRange: "6h", RESET_JUMP: 5, SENSITIVE: "account-sensitive", historyCache: {},
     gapLimit: () => 900, sampleStep: () => 300, pooled: () => [], fitName: (name) => name,
     providerTitle: (id) => ({ antigravity: "Antigravity" })[id] || id, providerList: () => [{ id: "antigravity", title: "Antigravity" }],
@@ -3846,6 +3994,69 @@ test("a remembered expanded total shown again is drawn expanded", () => {
   assert.deepEqual(items, before);
 });
 
+test("touch keeps the detail reading on release but cancels it on vertical scroll", () => {
+  const { ctx, nodes, find, draw } = hiddenChartContext();
+  const svg = ctx.svg;
+  ctx.svg = (tag, attrs) => {
+    const n = svg(tag, attrs);
+    n.on = {};
+    n.addEventListener = (type, fn) => { n.on[type] = fn; };
+    return n;
+  };
+  draw();
+  const root = nodes["chart-detail"].children[0];
+  const hit = find(root, n => n.attrs.tabindex === "0")[0];
+  let shown = null, prevented = false;
+  ctx.hoverAt = (e, svg, id, source) => { shown = [e.clientX, id, source]; };
+  ctx.setHover = value => { shown = value; };
+  const touch = { pointerType: "touch", clientX: 100, preventDefault: () => { prevented = true; } };
+  hit.on.pointerdown(touch);
+  assert.equal(prevented, true);
+  assert.deepEqual(shown, [100, ctx.chartSelected, "detail"]);
+  hit.on.pointermove({ ...touch, clientX: 156 });
+  root.on.pointerleave(touch);
+  assert.deepEqual(shown, [156, ctx.chartSelected, "detail"]);
+  hit.on.pointercancel(touch);
+  assert.equal(shown, null);
+  hit.on.pointermove({ pointerType: "mouse", clientX: 140 });
+  root.on.pointerleave({ pointerType: "mouse" });
+  assert.equal(shown, null);
+});
+
+test("a touch reading stays on the axis and follows redraws only for the same row, window, range and time", () => {
+  const { ctx, draw } = hiddenChartContext();
+  for (const name of ["hoverAt", "setHover"]) {
+    vm.runInContext(source.match(new RegExp("  function " + name + "\\([^]*?\\n  }"))[0], ctx);
+  }
+  const root = { getBoundingClientRect: () => ({ left: 0, width: 500 }) };
+  ctx.geometry = () => ({ width: 500, from: 100, to: 500, t: x => x + 50, x: t => t - 50 });
+  ctx.snapTime = t => t;
+  draw();
+  const move = (x, pointerType = "touch") => ctx.hoverAt({ clientX: x, pointerType }, root, ctx.chartSelected, "detail");
+  // A captured touch may move into either margin. A mouse leaves the plot.
+  ctx.hoverListeners = [];
+  move(48);
+  assert.equal(ctx.touchReading.t, 100);
+  move(476);
+  assert.equal(ctx.touchReading.t, 500);
+  move(476, "mouse");
+  assert.equal(ctx.touchReading, null);
+  move(200);
+  const saved = ctx.touchReading;
+  assert.equal(saved.t, 250);
+  // Record redraws without running the DOM tooltip code.
+  const calls = [];
+  ctx.setHover = (...args) => calls.push(args);
+  draw();
+  assert.deepEqual(calls, [[250, ctx.chartSelected, true]]);
+  for (const change of [{ row: "other" }, { window: "7d" }, { range: "1h" }, { t: 99 }, { t: 501 }]) {
+    ctx.touchReading = { ...saved, ...change };
+    draw();
+    assert.equal(ctx.touchReading, null);
+  }
+  assert.equal(calls.length, 1);
+});
+
 test("overview names line up after the triangle, and the triangle expands its total in one click", () => {
   const { ctx, nodes, texts, find, draw } = hiddenChartContext();
   vm.runInContext(pageVar("LANE") + pageVar("NAME_X") + source.match(/  function geometry\([^]*?\n  }/)[0], ctx);
@@ -3889,15 +4100,26 @@ test("overview names line up after the triangle, and the triangle expands its to
   assert.equal(ctx.chartSelected, TOTAL);
   assert.equal(ctx.chartExpanded[TOTAL], false);
   assert.equal(saved, 2);
-  // On a narrow screen the names still have room in the 132 px label area.
+  // Stacked bands share the detail plot axis; names use the space above it.
   ctx.chartExpanded[TOTAL] = true;
   nodes.chart.clientWidth = 500;
   rooms.length = 0;
   draw();
   const room = Object.fromEntries(rooms);
-  assert.equal(room["Antigravity · Gemini#am"], 132 - 18 - 6);
-  assert.equal(room["am@example.com"], 132 - 34 - 6);
-  assert.ok(room["Antigravity · Claude / GPT"] > 0 && room["Antigravity · Claude / GPT"] < 132 - 18 - 6);
+  assert.equal(room["Antigravity · Gemini#am"], 500 - 124 - 18 - 6);
+  assert.equal(room["am@example.com"], 500 - 124 - 34 - 6);
+  assert.ok(room["Antigravity · Claude / GPT"] > 0 && room["Antigravity · Claude / GPT"] < room["Antigravity · Gemini#am"]);
+  const bands = find(nodes.chart, n => n.tag === "rect" && n.attrs.width === 402 && n.attrs.height === 13);
+  assert.equal(bands.length, 4);
+  assert.equal(bands[0].attrs.x, 46);
+  const detail = find(nodes["chart-detail"], n => n.tag === "rect" && n.attrs.tabindex === "0")[0];
+  assert.equal(detail.attrs.x, bands[0].attrs.x);
+  assert.equal(detail.attrs.width, bands[0].attrs.width);
+  assert.ok(bands[0].attrs.y > texts(nodes.chart).find(t => t.attrs.class === "row-name").attrs.y);
+  const triangle = find(nodes.chart, n => n.tag === "rect" && n.attrs.width === 36 && n.on.click)[0];
+  assert.equal(triangle.attrs.height, 44);
+  triangle.on.click();
+  assert.equal(ctx.chartExpanded[TOTAL], false);
 });
 
 // A box of "Quota groups shown" with the inputs it holds.
@@ -4132,6 +4354,23 @@ test("the shown groups have their text in both languages", () => {
     assert.ok(vm.runInContext("I18N." + lang + ".shown_groups", ctx), lang);
     assert.match(vm.runInContext("I18N." + lang + ".monitor_hint", ctx), lang === "zh" ? /额度组/ : /quota groups/, lang);
   }
+});
+
+test("target dates follow local midnights, including short days and New Year", () => {
+  const ctx = context(["targetTime", "parseTime", "shifted", "offsetSeconds", "zoneSet", "fmtClock", "fmtDay", "fmtDateTimeDay"], {
+    status: { timezone: "America/New_York" }, el: (_, attrs) => attrs,
+    translate: key => key === "weekdays" ? "Sun,Mon,Tue,Wed,Thu,Fri,Sat" : key,
+  });
+  ctx.pad = n => String(n).padStart(2, "0");
+  const label = (now, time) => ctx.targetTime("col_reset", time, Math.floor(ctx.shifted(new Date(now)).getTime() / 86400000));
+  const now = "2026-03-08T04:30Z"; // March 7, 23:30
+  assert.equal(label(now, now).text, "today 23:30");
+  assert.equal(label(now, "2026-03-08T07:00Z").text, "tomorrow 03:00");
+  assert.equal(label(now, "2026-03-09T04:00Z").text, "03/09 00:00");
+  const jan = label("2027-01-01T04:30Z", "2027-01-01T05:00Z");
+  assert.equal(jan.text, "tomorrow 00:00");
+  assert.equal(jan.title, "01/01 Fri 00:00");
+  assert.equal(label(now, null).text, "—");
 });
 
 test("saving an account name writes the credential note and refreshes the account", async () => {
@@ -4380,7 +4619,7 @@ test("masking covers account names and the accounts of history series", () => {
 });
 
 test("a status refresh keeps the request under way of the buttons it draws again", async () => {
-  const rows = saveNode("TBODY"), card = saveNode("DIV"), note = saveNode("P");
+  const rows = saveNode("TBODY"), card = saveNode("DIV"), note = saveNode("P"), slots = saveNode("P");
   const requests = [];
   const element = (tag, attrs = {}, children = []) => {
     const node = saveNode(tag.toUpperCase(), attrs);
@@ -4389,13 +4628,13 @@ test("a status refresh keeps the request under way of the buttons it draws again
     children.filter(Boolean).forEach(child => node.appendChild(child));
     return node;
   };
-  const ctx = context(["targetStatus", "renderTargets", "ignitionSlots", "runAction"], {
+  const ctx = context(["targetStatus", "suspensionNote", "renderTargets", "ignitionSlots", "ignitionSlotsText", "targetTime", "runAction"], {
     actions: {}, API: "api", lang: "zh", confirm: () => true,
     status: { config: { ignition: { enabled: true, start_hour: 7, end_hour: 23 } }, targets: [{ key: "codex:1:gpt", label: "GPT", consecutive_failures: 0 }] },
-    $: id => ({ targets: rows, "ignition-card": card, "ignition-note": note })[id],
+    $: id => ({ targets: rows, "ignition-card": card, "ignition-note": note, "target-slots": slots })[id],
     clear: node => { node.textContent = ""; }, el: element, pad: String,
     translate: (key, value) => value === undefined ? key : key + ": " + value,
-    groupTitle: (key, label) => label, parseTime: () => null, badge: (kind, text) => element("span", { class: kind, text }),
+    shifted: d => d, zoneSet: () => true, groupTitle: (key, label) => label, parseTime: () => null, badge: (kind, text) => element("span", { class: kind, text }),
     maskedNodes: text => [element("span", { text })], fmtDateTime: String, fmtDateTimeDay: String,
     toast: () => {}, loadHistory: () => {}, useStatus: () => {},
     api: () => new Promise((resolve) => requests.push(resolve)),
@@ -4556,4 +4795,225 @@ test("a target that skips ignition times for its used-up 5-hour quota says so be
   assert.deepEqual(plain(ctx.targetStatus({ blocked_window: "5h", blocked_until: "2026-12-01T05:30:00Z", next_due: "2026-12-01T09:00:00Z",
     consecutive_failures: 1, circuit_until: "2026-12-01T09:00:00Z" })),
   { kind: "muted", text: "blocked_5h", title: "blocked_until: 2026-12-01T05:30:00.000Z" });
+});
+
+// The three thresholds of the settings, saved as 50, 20 and 10, with the
+// real save functions. A threshold the browser does not accept lies
+// outside 0 to 100.
+function thresholdsContext() {
+  const legend = saveNode("LEGEND", { id: "thresholds-legend" });
+  const names = ["notice_threshold", "low_threshold", "critical_threshold"];
+  const inputs = names.map((name, i) => {
+    const input = saveNode("INPUT", { name });
+    input.type = "number";
+    input.value = String([50, 20, 10][i]);
+    input.checkValidity = function () { return this.value === "" || Number(this.value) >= 0 && Number(this.value) <= 100; };
+    Object.defineProperty(input, "validationMessage", { get() { return this.checkValidity() ? "" : this.name + " must be <= 100"; } });
+    input.reportValidity = () => {};
+    return input;
+  });
+  const group = { querySelectorAll: () => inputs }, fieldset = { tagName: "FIELDSET", querySelector: () => legend };
+  inputs.forEach((input) => { input.closest = (selector) => selector === "fieldset" ? fieldset : /^\.thresholds/.test(selector) ? group : null; });
+  const writes = [], saved = { notice_threshold: 50, low_threshold: 20, critical_threshold: 10 };
+  const elements = Object.assign(inputs.slice(), Object.fromEntries(inputs.map((input) => [input.name, input])));
+  const ctx = stateContext(["saveField", "inputTop", "topKey", "getPath", "setPath", "fillInput", "effectiveConfig", "thresholdsInOrder", "invalidThreshold",
+    "captureIntent", "buildPatch", "refillSaved", "noteEdit", "rereadConfig"], {
+    THRESHOLDS: names, status: { config: { ...saved } }, rawConfig: { ...saved }, MCP_LISTEN: "127.0.0.1:8318", document: { activeElement: null },
+    saveQueue: Promise.resolve(), $: () => ({ elements }), saveItemLabel: () => "thresholds",
+    patchConfig: async (patch) => { writes.push(plain(patch)); Object.assign(ctx.rawConfig, patch); return "token"; },
+    loadConfig: async () => {}, showApplied: async (say) => { say("saved", "applied"); return true; },
+    fillSettings: () => {},
+  });
+  // As the browser does: input events while typing, then change.
+  const type = async (input, value) => {
+    input.value = value;
+    input.settingsDirty = true;
+    ctx.noteEdit(input);
+    ctx.editSaveState(legend, input);
+    ctx.saveField({ target: input });
+    await ctx.saveQueue;
+    await settle();
+  };
+  return { ctx, legend, inputs, writes, type };
+}
+
+test("emptying a threshold that is not valid saves the change of another it held back", async () => {
+  const { legend, inputs: [notice, low], writes, type } = thresholdsContext();
+  await type(notice, "150");
+  await type(low, "30");
+  assert.match(legend.textContent, /notice_threshold must be <= 100/);
+  assert.deepEqual(writes, []);
+  await type(notice, "");
+  assert.equal(String(notice.value), "50");
+  assert.deepEqual(writes, [{ notice_threshold: 50, low_threshold: 30, critical_threshold: 10 }]);
+  assert.equal(legend.textContent, "applied");
+  assert.equal(low.settingsDirty, false);
+  assert.equal(notice.getAttribute("aria-invalid"), null);
+  // Without another change the failure ends and nothing is saved.
+  await type(notice, "150");
+  await type(notice, "");
+  assert.equal(writes.length, 1);
+  assert.equal(legend.textContent, "");
+  assert.equal(notice.getAttribute("aria-invalid"), null);
+});
+
+test("emptying a threshold shows what still holds back the change of another", async () => {
+  const { legend, inputs: [notice, low], writes, type } = thresholdsContext();
+  await type(low, "120");
+  await type(notice, "150");
+  assert.match(legend.textContent, /notice_threshold must be/);
+  await type(notice, "");
+  assert.match(legend.textContent, /low_threshold must be/);
+  assert.doesNotMatch(legend.textContent, /notice_threshold/);
+  // Valid, but above the first threshold as saved.
+  await type(notice, "150");
+  await type(low, "60");
+  await type(notice, "");
+  assert.match(legend.textContent, /thresholds_order/);
+  assert.equal(low.value, "60");
+  assert.equal(low.settingsDirty, true);
+  assert.deepEqual(writes, []);
+});
+
+test("the account names to mask are collected once per status and history, and again for every change of them", async () => {
+  let reads = 0;
+  const account = (pin, note) => ({ auth_index: pin, name: pin + ".json", get email() { reads++; return pin + "@example.com"; }, note, groups: [] });
+  const ctx = context(["accountSecrets", "hasSecret", "maskedNodes", "sortAccounts", "saveAccountName", "rereadConfig"], {
+    SENSITIVE: "account-sensitive", el: (tag, attrs) => ({ tag, ...attrs }), document: { createTextNode: (text) => ({ text }) },
+    providerList: () => ctx.status.providers || [], rawConfig: {}, API: "api", history: null,
+    status: { accounts: [account("a", "ann")], events: [{ label: "Claude#one" }], providers: [{ id: "claude", title: "Claude" }] },
+    loadHistory: () => {},
+    api: async (method) => { if (method === "POST") throw new Error("down"); },
+  });
+  for (let i = 0; i < 50; i++) { ctx.hasSecret("text " + i); ctx.maskedNodes("text " + i, ["more"]); }
+  assert.equal(reads, 1);
+  // extra belongs to its call alone.
+  assert.equal(ctx.hasSecret("more"), false);
+  // A history adds its names, a later one its own.
+  assert.equal(ctx.hasSecret("#two"), false);
+  ctx.history = { events: [{ label: "Claude#two" }], series: [] };
+  assert.equal(ctx.hasSecret("#two"), true);
+  ctx.history = { events: [], series: [{ label: "Claude#three", source_label: "Claude", auth_index: "pin-three" }] };
+  assert.equal(ctx.hasSecret("#two"), false);
+  assert.equal(ctx.hasSecret("pin-three"), true);
+  // So does a new status, and a list replaced in the same status.
+  ctx.status = { ...ctx.status, accounts: [account("a", "ann"), account("b", "bob")] };
+  assert.equal(ctx.hasSecret("bob"), true);
+  ctx.status.events = [{ label: "Claude#four" }];
+  assert.equal(ctx.hasSecret("#four"), true);
+  ctx.sortAccounts();
+  assert.equal(ctx.hasSecret("bob"), true);
+  // A name just saved is masked at once, also when the refresh after it fails.
+  assert.equal(ctx.hasSecret("carol"), false);
+  await ctx.saveAccountName({ auth_index: "b", name: ctx.status.accounts.find((a) => a.auth_index === "b").name }, "carol");
+  assert.equal(ctx.hasSecret("carol"), true);
+});
+
+test("the ignitions of the chart are listed without building their texts", () => {
+  const ctx = context(["ignitionEvents"], {
+    history: { events: [
+      { time: "2026-12-01T00:00:00Z", kind: "ignite", group: "a" },
+      { time: "2026-12-02T00:00:00Z", kind: "ignite", group: "a" },
+      { time: "2026-12-02T01:00:00Z", kind: "ignite_paused", group: "b" },
+    ] },
+    eventParts: () => { throw new Error("not needed"); },
+  });
+  const list = ctx.ignitionEvents({ from: Date.UTC(2026, 11, 2) / 1000 });
+  assert.deepEqual(plain(list.map((ev) => [ev.group, ev.failed, ev.event.kind])), [["a", false, "ignite"], ["b", true, "ignite_paused"]]);
+});
+
+test("a time zone the browser does not know is tried once and shown at the status's offset", () => {
+  const made = [];
+  const ctx = context(["zoneSet", "offsetSeconds"], {
+    status: { timezone: "UTC+8", utc_offset_seconds: 28800 },
+    Intl: { DateTimeFormat: function (locale, options) {
+      made.push(options.timeZone);
+      if (/^UTC\+/.test(options.timeZone)) throw new RangeError("Invalid time zone");
+      return new Intl.DateTimeFormat(locale, options);
+    } },
+  });
+  const t = new Date("2026-07-01T00:00:00Z");
+  for (let i = 0; i < 20; i++) assert.equal(ctx.offsetSeconds(t), 28800);
+  assert.deepEqual(made, ["UTC+8"]);
+  // The offset follows the status, and another zone is tried on its own.
+  ctx.status = { timezone: "UTC+8", utc_offset_seconds: 3600 };
+  assert.equal(ctx.offsetSeconds(t), 3600);
+  ctx.status = { timezone: "America/New_York", utc_offset_seconds: 0 };
+  assert.equal(ctx.offsetSeconds(t), -4 * 3600);
+  assert.equal(ctx.offsetSeconds(new Date("2026-12-01T00:00:00Z")), -5 * 3600);
+  assert.deepEqual(made, ["UTC+8", "America/New_York"]);
+  // A time that cannot be formatted does not rule the zone out.
+  ctx.offsetSeconds(new Date(NaN));
+  assert.equal(ctx.offsetSeconds(t), -4 * 3600);
+});
+
+test("a suspended Antigravity account says on its card and in the ignition table how the mark is cleared", () => {
+  const element = (tag, attrs = {}, children = []) => {
+    const node = saveNode(tag.toUpperCase(), attrs);
+    if (attrs.text) node.textContent = attrs.text;
+    children.filter(Boolean).forEach((child) => node.appendChild(typeof child === "string" ? { textContent: child } : child));
+    return node;
+  };
+  const nodes = Object.fromEntries(["accounts", "refresh-all", "targets", "ignition-card", "ignition-note", "target-slots"].map((id) => [id, saveNode("DIV")]));
+  const account = (pin, provider, problem) => ({ name: pin, auth_index: pin, provider, title: provider, credential_problem: problem, credential_blocked: !!problem, credential_ignited: !!problem, groups: [] });
+  const target = (pin, more) => ({ key: pin + ":g", label: pin, auth_index: pin, consecutive_failures: 0, ...more });
+  const ctx = context(["renderAccounts", "suspensionNote", "hiddenGroups", "groupHidden", "targetStatus", "renderTargets", "ignitionSlots", "ignitionSlotsText", "targetTime"], {
+    actions: {}, accountDrag: null, accountsBehind: false, SENSITIVE: "account-sensitive", rawConfig: {}, masked: false, lang: "zh",
+    status: { config: { ignition: { enabled: true, start_hour: 7, end_hour: 23 } }, accounts: [
+      account("agy", "antigravity", "suspended"), account("agy-auth", "antigravity", "auth"), account("agy-ok", "antigravity"), account("codex", "codex", "suspended"),
+    ], targets: [
+      target("agy", { consecutive_failures: 1, last_error: "HTTP 403 raw", circuit_reason: "TOS violation" }),
+      // The other quota group of the account has not failed itself, and a
+      // used-up window does not hide the suspension.
+      target("agy"), target("agy", { blocked_window: "5h" }),
+      target("agy-auth"), target("agy-ok"), target("codex", { consecutive_failures: 1, last_error: "x" }),
+    ] },
+    renderAccountSettings: () => {}, accountWeight: () => 1, fmtWeight: String, parseTime: () => null, $: (id) => nodes[id],
+    clear: (node) => { node.textContent = ""; }, el: element, pad: String, translate: (key) => key,
+    maskedNodes: (text) => [element("span", { text })], snapshotButton: () => element("button"),
+    badge: (kind, text) => element("span", { class: "badge badge-" + kind, text }),
+    shifted: (d) => d, zoneSet: () => true, groupTitle: (key, label) => label, fmtDateTimeDay: String, fmtDateTime: String,
+  });
+  ctx.renderAccounts();
+  assert.deepEqual(nodes.accounts.children.map((card) => /suspendedsuspended_note/.test(card.textContent)), [true, false, false, false]);
+  ctx.renderTargets();
+  assert.deepEqual(nodes.targets.children.map((row) => row.children[5].textContent), [
+    "suspendedTOS violation · suspended_note", "suspendedsuspended_note", "suspendedsuspended_note",
+    "normal", "normal", "failuresx",
+  ]);
+  // The way out stays at hand: every row keeps its ignition button.
+  assert.ok(nodes.targets.children.every((row) => row.children[6].children[0].textContent === "ignite_now" && !row.children[6].children[0].attrs.disabled));
+  // Without the button, the card tells where it is: ignition is off or no
+  // quota group of the account is a target.
+  const card = () => { ctx.renderAccounts(); return nodes.accounts.children[0].textContent; };
+  const targets = ctx.status.targets;
+  ctx.status.targets = targets.filter((t) => t.auth_index !== "agy");
+  assert.match(card(), /suspendedsuspended_note_setup/);
+  ctx.status.targets = targets;
+  ctx.status.config.ignition.enabled = false;
+  assert.match(card(), /suspendedsuspended_note_setup/);
+  // A suspension only queries found ends with a working query, with or
+  // without the button.
+  ctx.status.accounts[0].credential_ignited = false;
+  assert.match(card(), /suspendedsuspended_note_query/);
+  ctx.status.config.ignition.enabled = true;
+  assert.match(card(), /suspendedsuspended_note_query/);
+  ctx.renderTargets();
+  assert.equal(nodes.targets.children[1].children[5].textContent, "suspendedsuspended_note_query");
+  ctx.status.accounts[0].credential_ignited = true;
+  assert.match(card(), /suspendedsuspended_note(?!_)/);
+  // Signing in again releases the hold before a successful ignition clears the problem.
+  ctx.status.accounts[0].credential_blocked = false;
+  ctx.renderAccounts();
+  ctx.renderTargets();
+  assert.doesNotMatch(nodes.accounts.children[0].textContent, /suspended/);
+  assert.equal(nodes.targets.children[0].children[5].textContent, "failuresHTTP 403 raw");
+  const texts = vm.createContext({});
+  vm.runInContext(pageVar("I18N"), texts);
+  assert.equal(vm.runInContext("I18N.zh.suspended_note", texts), "解封后点“立即点火”，成功后清除停用标记。仅刷新额度不会清除。");
+  assert.match(vm.runInContext("I18N.zh.suspended_note_query", texts), /额度查询成功即清除.*“刷新”/);
+  assert.match(vm.runInContext("I18N.en.suspended_note_query", texts), /successful quota query clears.*Refresh/);
+  assert.match(vm.runInContext("I18N.zh.suspended_note_setup", texts), /启用自动点火并选中/);
+  assert.match(vm.runInContext("I18N.en.suspended_note_setup", texts), /available once ignition is on/);
+  assert.match(vm.runInContext("I18N.en.suspended_note", texts), /use Ignite now.*Refreshing the quota alone does not/);
 });

@@ -36,17 +36,16 @@
     <h1><a class="home" href="https://github.com/PosvdM/cpa-plugin-lamplighter" target="_blank" rel="noopener" title="在 GitHub 上查看" data-i18n-title="repo_hint">Lamplighter</a><span class="sub" data-i18n="app_sub">点灯人</span></h1>
     <span id="state" class="state"></span>
     <span id="meta" class="meta"></span>
+    <!-- The page shows one view at a time; page.js remembers the last one. -->
+    <nav class="view-nav">
+      <div class="segmented" id="view-buttons" role="group" aria-label="页面" data-i18n-aria-label="view_nav">
+        <button type="button" class="seg" data-value="quota" aria-pressed="true" data-i18n="quota">额度</button>
+        <button type="button" class="seg" data-value="settings" aria-pressed="false" data-i18n="settings">设置</button>
+      </div>
+      <!-- Blurs the account names for screenshots; page.js draws the icon. -->
+      <button id="mask-toggle" class="btn btn-ghost btn-icon mask-toggle" type="button" aria-pressed="false" title="打码账号" aria-label="打码账号"></button>
+    </nav>
   </header>
-
-  <!-- The page shows one view at a time; page.js remembers the last one. -->
-  <nav class="view-nav">
-    <div class="segmented" id="view-buttons" role="group" aria-label="页面" data-i18n-aria-label="view_nav">
-      <button type="button" class="seg" data-value="quota" aria-pressed="true" data-i18n="quota">额度</button>
-      <button type="button" class="seg" data-value="settings" aria-pressed="false" data-i18n="settings">设置</button>
-    </div>
-    <!-- Blurs the account names for screenshots; page.js draws the icon. -->
-    <button id="mask-toggle" class="btn btn-ghost btn-icon mask-toggle" type="button" aria-pressed="false" title="打码账号" aria-label="打码账号"></button>
-  </nav>
 
   <!-- Shown while the status cannot be read; see renderStale in page.js. -->
   <div id="stale-notice" class="notice notice-stale" role="alert" hidden></div>
@@ -63,6 +62,7 @@
 
   <section id="ignition-card" class="card" hidden>
     <h2 class="card-title" data-i18n="ignition">自动点火</h2>
+    <p id="target-slots" class="ignition-slots"></p>
     <div class="table-wrap">
       <table>
         <thead>
@@ -71,7 +71,10 @@
         <tbody id="targets"></tbody>
       </table>
     </div>
-    <p id="ignition-note" class="muted"></p>
+    <details>
+      <summary data-i18n="ignition_rules">点火规则</summary>
+      <p id="ignition-note" class="muted"></p>
+    </details>
   </section>
 
   <section class="card">
@@ -99,17 +102,22 @@
       <span><i class="swatch fill-low"></i><span id="legend-low">低 ≤ 20%</span></span>
       <span><i class="swatch fill-empty"></i><span id="legend-empty">空 0%</span></span>
       <span><i class="swatch hatch"></i><span data-i18n="legend_hatch">无数据或尚未到来</span></span>
-      <span data-i18n="legend_ignited">● 点火成功，×n 为同一时刻的多个目标</span>
-      <span data-i18n="legend_failed">✕ 含点火失败</span>
-      <span data-i18n="legend_reset">↻ 重置</span>
-      <span><i class="swatch pace"></i><span data-i18n="pace_reference">匀速参考</span></span>
-      <span id="legend-pace-extended" hidden><i class="swatch pace-extended"></i><span data-i18n="legend_pace_extended">匀速参考往回延长到周期起点，起点未知时按重置时间倒推</span></span>
-      <span><i class="swatch projection"></i><span id="legend-projection" data-i18n="legend_projection_5h">按当前速度的延长线</span></span>
-      <span id="legend-band" hidden><i class="swatch band"></i><span data-i18n="legend_band">阴影：账号间的最低到最高</span></span>
-      <span id="legend-estimated" hidden><i class="swatch estimated"></i><span data-i18n="legend_estimated">缺数据的时段按已有的读数和重置时间估算</span></span>
-      <span class="muted" data-i18n="legend_inactive">已停用：账号不再报告这个窗口，保留到最后一个数据点移出所选范围</span>
-      <span class="muted" data-i18n="legend_pooled">多账号的服务显示合计额度，点击行查看详情，点击 ▸ 或再点一次展开各账号</span>
     </p>
+    <details>
+      <summary data-i18n="chart_guide">图表说明</summary>
+      <p class="legend">
+        <span data-i18n="legend_ignited">● 点火成功，×n 为同一时刻的多个目标</span>
+        <span data-i18n="legend_failed">✕ 含点火失败</span>
+        <span data-i18n="legend_reset">↻ 重置</span>
+        <span><i class="swatch pace"></i><span data-i18n="pace_reference">匀速参考</span></span>
+        <span id="legend-pace-extended" hidden><i class="swatch pace-extended"></i><span data-i18n="legend_pace_extended">匀速参考往回延长到周期起点，起点未知时按重置时间倒推</span></span>
+        <span><i class="swatch projection"></i><span id="legend-projection" data-i18n="legend_projection_5h">按当前速度的延长线</span></span>
+        <span id="legend-band" hidden><i class="swatch band"></i><span data-i18n="legend_band">阴影：账号间的最低到最高</span></span>
+        <span id="legend-estimated" hidden><i class="swatch estimated"></i><span data-i18n="legend_estimated">缺数据的时段按已有的读数和重置时间估算</span></span>
+        <span class="muted" data-i18n="legend_inactive">已停用：账号不再报告这个窗口，保留到最后一个数据点移出所选范围</span>
+        <span class="muted" data-i18n="legend_pooled">多账号的服务显示合计额度，点击行查看详情，点击 ▸ 或再点一次展开各账号</span>
+      </p>
+    </details>
     <details>
       <summary data-i18n="data_table">数据表</summary>
       <div class="table-wrap">
@@ -119,6 +127,27 @@
         </table>
       </div>
     </details>
+  </section>
+
+  <section class="card" id="reset-card">
+    <div class="block-head">
+      <h2 class="block-title" data-i18n="resets">重置</h2>
+      <div class="segmented" id="reset-filter" role="group" aria-label="重置来源" data-i18n-aria-label="reset_source">
+        <button type="button" class="seg" data-value="all" aria-pressed="true" data-i18n="reset_all">全部</button>
+        <button type="button" class="seg" data-value="codex" aria-pressed="false">Codex</button>
+        <button type="button" class="seg" data-value="agy" aria-pressed="false">Antigravity</button>
+      </div>
+    </div>
+    <table id="reset-table" hidden aria-label="重置" data-i18n-aria-label="resets">
+      <thead><tr><th data-i18n="reset_time">时间</th><th data-i18n="col_status">状态</th><th data-i18n="col_service">服务</th><th data-i18n="reset_scope">重置范围</th><th class="num" data-i18n="reset_confidence">置信度</th><th></th></tr></thead>
+      <tbody id="reset-rows"></tbody>
+    </table>
+    <div id="reset-message" role="status" aria-atomic="false"></div>
+    <div class="reset-footer">
+      <button id="reset-more" class="btn btn-ghost btn-sm" type="button" hidden data-i18n="reset_more">显示更多</button>
+      <button id="reset-collapse" class="btn btn-ghost btn-sm" type="button" hidden data-i18n="collapse">收起</button>
+      <span class="hint" data-i18n="reset_hint">来自 Did Codex Reset 和 Agy Reset，不代表你的账号已重置。</span>
+    </div>
   </section>
 
   <section class="card">

@@ -286,6 +286,7 @@ func (e *Engine) loadCreds(cfg config.Config) ([]*Cred, error) {
 		byIndex[cred.AuthIndex] = cred
 	}
 	e.mu.Lock()
+	e.retireAbsent(entries)
 	e.creds = byIndex
 	e.credsListed = true
 	for key, group := range e.groups {

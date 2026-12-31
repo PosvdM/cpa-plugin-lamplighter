@@ -381,6 +381,7 @@ func TestEverySlotSkipsBlockedTargets(t *testing.T) {
 	e.poll(ctx, cfg, c.t, "", false)
 	st := e.state.Credential("3")
 	st.Reason, st.Since = failure.ReasonAuth, c.t.Add(-time.Hour).Unix()
+	e.publishCredential("3")
 	e.performDue(ctx, cfg)
 	if claudeRequests(h) != 0 || !claudeNextDue(t, e).IsZero() {
 		t.Fatalf("blocked credential: %+v", h.executed)
